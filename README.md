@@ -1,105 +1,96 @@
 # KDInspector
 
-KDInspector is a modern SwiftUI-based debugging tool inspired by FLEX, rebuilt to work seamlessly across iOS and macOS. It helps developers inspect network requests, user defaults, the file system, view hierarchies, and runtime objects in real-time with a clean, responsive UI.
+**KDInspector** is a modern developer debugging toolkit built using **SwiftUI**, inspired by the FLEXTool library. It allows runtime inspection of network traffic, user defaults, file systems, and more across **iOS** and **macOS**—using a shared Swift foundation.
 
 ---
 
-## 🎯 Project Goals
+## 🚀 Key Goals
 
-- ✅ Migrate essential FLEX tools into Swift modules
-- ✅ Build a SwiftUI dashboard with tab-based navigation
-- ✅ Support real-time inspection of network, objects, views, and more
-- ✅ Work cross-platform: iOS and macOS with shared codebase
-- ✅ Enable extensibility and modular testing
+- ✅ Rebuild FLEX-like tools using modern SwiftUI
+- ✅ Modular architecture using SwiftPM
+- ✅ Cross-platform support for iOS & macOS
+- ✅ Real-time inspection: network, objects, defaults, views, and files
+- ✅ Clean and extensible UI
 
 ---
 
-## 🧩 Core Features
+## 🧩 Feature Overview
 
-| Feature                | Status        | Platform      |
+| Feature                | Status        | Platforms      |
 |------------------------|---------------|----------------|
 | Network Inspector       | ✅ In Progress | iOS, macOS     |
-| Object Explorer         | ✅ In Progress | iOS, macOS     |
-| View Hierarchy Viewer   | 🔜 Planned     | iOS only       |
-| Filesystem Browser      | ✅ In Progress | macOS (initial)|
-| UserDefaults Inspector  | ✅ In Progress | macOS, iOS     |
+| Object Inspector        | ✅ In Progress | iOS, macOS     |
+| View Hierarchy Viewer   | 🔜 Planned     | iOS            |
+| Filesystem Browser      | ✅ In Progress | macOS          |
+| UserDefaults Inspector  | ✅ In Progress | iOS, macOS     |
 | SwiftUI Dashboard       | ✅ Started     | iOS, macOS     |
 
 ---
 
-## 👨‍💻 Developer Assignments
+## 👨‍💻 Team Responsibility Breakdown
 
-### 📱 iOS
+### iOS Developers
 
 **Kavindu**
-- SwiftUI dashboard layout
-- NetworkLogger integration
-- Dashboard navigation/tab system
-- `docs/network.md`, shared UI views
+- Design SwiftUI dashboard
+- Migrate & integrate `NetworkInspector`
+- Build shared UI components
+- `docs/network.md`
 
 **Ruemth**
-- ObjectInspector module migration
-- Testing, UIKit → SwiftUI refactoring
-- `docs/object_inspector.md`, SwiftPM structuring
+- Migrate `ObjectInspector`
+- Convert UIKit modals to SwiftUI
+- Unit tests, previews
+- `docs/object_inspector.md`
 
-### 💻 macOS
+---
+
+### macOS Developers
 
 **Ravindu**
-- SwiftUI app shell for macOS
-- Filesystem + ObjectInspector integration
-- `docs/filesystem.md`, macOS-specific UX
+- Setup macOS SwiftUI layout
+- Integrate `FilesystemInspector`
+- Handle macOS-specific menus & UX
+- `docs/filesystem.md`
 
 **Visal**
-- UserDefaultsInspector porting
-- Visual styling, QA
-- `docs/userdefaults.md`, test support
+- Migrate `UserDefaultsInspector`
+- Cross-platform compatibility
+- UI polish and testing
+- `docs/userdefaults.md`
 
 ---
 
 ## 🗂 Folder Structure
 
-
+```
 KDInspector/
 ├── Sources/
-│   ├── NetworkInspector/
-│   ├── ObjectInspector/
-│   ├── DefaultsInspector/
-│   ├── FilesystemInspector/
-│   └── SharedUI/
-├── KDInspectorApp-iOS/
-│   └── SwiftUI App Entry + Previews
-├── KDInspectorApp-macOS/
-│   └── macOS SwiftUI Shell
+│   ├── NetworkInspector/       # Logs and monitors network requests
+│   ├── ObjectInspector/        # Runtime object tree & property inspection
+│   ├── DefaultsInspector/      # UserDefaults explorer
+│   ├── FilesystemInspector/    # View & browse file system
+│   └── SharedUI/               # SwiftUI components shared across platforms
+│
+├── KDInspectorApp-iOS/         # iOS SwiftUI app target
+│   └── App entry point, previews, navigation
+│
+├── KDInspectorApp-macOS/       # macOS SwiftUI app target
+│   └── macOS-specific UI and menus
+│
 ├── Tests/
-│   └── [Unit and snapshot tests]
-├── docs/
+│   └── Unit tests and snapshot validation
+│
+├── docs/                       # Documentation folder
 │   ├── network.md
 │   ├── object_inspector.md
 │   ├── filesystem.md
 │   ├── userdefaults.md
 │   └── macOS_ui.md
-└── README.md
-
----
-
-## 🚧 Development Plan
-
-**Sprint 1**
-- Modularize core logic (Network, Object, Filesystem)
-- Set up SwiftUI app shells for iOS/macOS
-- Initial integration of inspectors
-
-**Sprint 2**
-- Add dashboards and filters
-- Inject real-time logging and storage
-- Refine macOS UX, navigation
-
-
-
-**Sprint 3**
-- Polish view hierarchy tool
-- Keyboard shortcuts, debug info tools
-- CI/CD pipeline (GitHub Actions)
+│
+├── Package.swift               # Swift Package Manager manifest
+└── README.md                   # Project overview
+```
 
 ---
 
@@ -107,20 +98,36 @@ KDInspector/
 
 - Swift 5.9+
 - Xcode 15+
-- macOS Sonoma or iOS 17+
+- iOS 17+, macOS 14+
 - Swift Package Manager
 
 ---
 
+## 📆 Project Timeline (Agile Sprints)
 
-## 🔄 Inspiration
+**Sprint 1**
+- Module extraction (network, object, file, defaults)
+- Setup SwiftUI shells
+- Initial data integration
 
-Forked from: [FLEXTool/FLEX](https://github.com/FLEXTool/FLEX)
+**Sprint 2**
+- Build dashboard
+- Add navigation and tab views
+- Integrate modules to UI
 
-Rebuilt in SwiftUI for future-ready developer tools on Apple platforms.
+**Sprint 3**
+- Finalize features
+- Polish UX
+- Write documentation and tests
+
+---
+
+## 💡 Inspiration
+
+This project is a reimagination of [FLEXTool/FLEX](https://github.com/FLEXTool/FLEX), modernized for the SwiftUI ecosystem and multi-platform usage.
 
 ---
 
 ## 📄 License
 
-MIT License © 2025 Kavindu Dissanayake & Contributors
+MIT License © 2025 KDInspector Contributors
