@@ -4,6 +4,8 @@ import Foundation
 /// Uses Swift's `Mirror` API to recursively flatten any value into an array of `ObjectProperty`.
 public struct ObjectReflector {
 
+    private static let maxDepth = 3
+
     public init() {}
 
     /// Reflects `subject` and returns a flat list of its properties.
@@ -18,10 +20,11 @@ public struct ObjectReflector {
             let name = child.label ?? "_"
             let typeName = String(describing: type(of: child.value))
             let childMirror = Mirror(reflecting: child.value)
+            let childDepth = depth + 1
 
             var children: [ObjectProperty] = []
-            if childMirror.children.count > 0 && depth < 3 {
-                children = reflectMirror(childMirror, label: name, depth: depth + 1)
+            if childMirror.children.count > 0 && childDepth < Self.maxDepth {
+                children = reflectMirror(childMirror, label: name, depth: childDepth)
             }
 
             let valueStr = children.isEmpty ? "\(child.value)" : "{\(typeName)}"

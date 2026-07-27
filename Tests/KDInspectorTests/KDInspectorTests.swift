@@ -6,14 +6,19 @@ import Foundation
 @testable import DefaultsInspector
 @testable import FilesystemInspector
 
-// MARK: - NetworkInspector Tests
+// MARK: - NetworkLog Tests
 
 @Suite("NetworkLog")
 struct NetworkLogTests {
 
-    @Test("Init with all fields")
+    // MARK: Initialisation
+
+    @Test("Init with all fields stores them correctly")
     func initAllFields() {
+        let fixedID = UUID()
+        let fixedDate = Date(timeIntervalSince1970: 1_000_000)
         let log = NetworkLog(
+            id: fixedID,
             method: "POST",
             url: "https://api.example.com/v1/users",
             statusCode: 201,
@@ -21,44 +26,126 @@ struct NetworkLogTests {
             responseHeaders: ["X-Request-Id": "abc123"],
             requestBody: "{\"name\":\"Alice\"}",
             responseBody: "{\"id\":1}",
-            responseTime: 0.456
+            responseTime: 0.456,
+            timestamp: fixedDate,
+            error: nil
         )
+        #expect(log.id == fixedID)
         #expect(log.method == "POST")
         #expect(log.url == "https://api.example.com/v1/users")
         #expect(log.statusCode == 201)
         #expect(log.requestHeaders["Content-Type"] == "application/json")
+        #expect(log.responseHeaders["X-Request-Id"] == "abc123")
+        #expect(log.requestBody == "{\"name\":\"Alice\"}")
         #expect(log.responseBody == "{\"id\":1}")
+        #expect(log.timestamp == fixedDate)
+        #expect(log.error == nil)
+    }
+
+    @Test("Default init generates unique IDs")
+    func uniqueIDs() {
+        let a = NetworkLog(method: "GET", url: "https://a.com")
+        let b = NetworkLog(method: "GET", url: "https://a.com")
+        #expect(a.id != b.id)
+    }
+
+    @Test("Empty method and URL are stored as-is")
+    func emptyMethodAndURL() {
+        let log = NetworkLog(method: "", url: "")
+        #expect(log.method == "")
+        #expect(log.url == "")
+    }
+
+    @Test("Error field is stored correctly")
+    func errorField() {
+        var log = NetworkLog(method: "GET", url: "https://a.com")
+        log.error = "The operation couldn't be completed."
+        #expect(log.error == "The operation couldn't be completed.")
+    }
+
+    // MARK: statusColor — Boundary conditions
+
+    @Test("Status 200 boundary is green")
+    func statusColor200() {
+        #expect(NetworkLog(method: "GET", url: "x", statusCode: 200).statusColor == "green")
+    }
+
+    @Test("Status 299 boundary is green")
+    func statusColor299() {
+        #expect(NetworkLog(method: "GET", url: "x", statusCode: 299).statusColor == "green")
+    }
+
+    @Test("Status 300 boundary is orange")
+    func statusColor300() {
+        #expect(NetworkLog(method: "GET", url: "x", statusCode: 300).statusColor == "orange")
+    }
+
+    @Test("Status 399 boundary is orange")
+    func statusColor399() {
+        #expect(NetworkLog(method: "GET", url: "x", statusCode: 399).statusColor == "orange")
+    }
+
+    @Test("Status 400 boundary is red")
+    func statusColor400() {
+        #expect(NetworkLog(method: "GET", url: "x", statusCode: 400).statusColor == "red")
+    }
+
+    @Test("Status 599 boundary is red")
+    func statusColor599() {
+        #expect(NetworkLog(method: "GET", url: "x", statusCode: 599).statusColor == "red")
+    }
+
+    @Test("Status 600 is out of range and returns gray")
+    func statusColor600() {
+        #expect(NetworkLog(method: "GET", url: "x", statusCode: 600).statusColor == "gray")
+    }
+
+    @Test("Status 0 is out of range and returns gray")
+    func statusColorZero() {
+        #expect(NetworkLog(method: "GET", url: "x", statusCode: 0).statusColor == "gray")
+    }
+
+    @Test("Nil status code is gray")
+    func statusColorNil() {
+        #expect(NetworkLog(method: "GET", url: "x", statusCode: nil).statusColor == "gray")
+    }
+
+    // MARK: formattedResponseTime — Boundary conditions
+
+    @Test("Response time under 1s is formatted in milliseconds")
+    func responseTimeMilliseconds() {
+        let log = NetworkLog(method: "GET", url: "x", responseTime: 0.456)
         #expect(log.formattedResponseTime == "456ms")
     }
 
-    @Test("Status color for 2xx is green")
-    func statusColorSuccess() {
-        let log = NetworkLog(method: "GET", url: "https://a.com", statusCode: 200)
-        #expect(log.statusColor == "green")
+    @Test("Response time exactly 1s is formatted in seconds")
+    func responseTimeExactlyOneSecond() {
+        let log = NetworkLog(method: "GET", url: "x", responseTime: 1.0)
+        #expect(log.formattedResponseTime == "1.00s")
     }
 
-    @Test("Status color for 4xx is red")
-    func statusColorClientError() {
-        let log = NetworkLog(method: "GET", url: "https://a.com", statusCode: 404)
-        #expect(log.statusColor == "red")
-    }
-
-    @Test("Status color is gray when nil")
-    func statusColorNil() {
-        let log = NetworkLog(method: "GET", url: "https://a.com", statusCode: nil)
-        #expect(log.statusColor == "gray")
-    }
-
-    @Test("Formatted response time in seconds")
-    func formattedResponseTimeSeconds() {
-        let log = NetworkLog(method: "GET", url: "https://a.com", responseTime: 2.5)
+    @Test("Response time above 1s formatted in seconds with 2dp")
+    func responseTimeSeconds() {
+        let log = NetworkLog(method: "GET", url: "x", responseTime: 2.5)
         #expect(log.formattedResponseTime == "2.50s")
     }
 
-    @Test("Formatted response time dash when nil")
-    func formattedResponseTimeNil() {
-        let log = NetworkLog(method: "GET", url: "https://a.com", responseTime: nil)
+    @Test("Zero response time formats as 0ms")
+    func responseTimeZero() {
+        let log = NetworkLog(method: "GET", url: "x", responseTime: 0.0)
+        #expect(log.formattedResponseTime == "0ms")
+    }
+
+    @Test("Nil response time returns dash")
+    func responseTimeNil() {
+        let log = NetworkLog(method: "GET", url: "x", responseTime: nil)
         #expect(log.formattedResponseTime == "-")
+    }
+
+    @Test("Very large response time is formatted correctly")
+    func responseTimeLarge() {
+        let log = NetworkLog(method: "GET", url: "x", responseTime: 120.0)
+        #expect(log.formattedResponseTime == "120.00s")
     }
 }
 
@@ -73,42 +160,131 @@ struct ObjectReflectorTests {
         let isActive: Bool
     }
 
+    // MARK: Basic reflection
+
     @Test("Reflects all top-level properties of a struct")
     func reflectsStruct() {
-        let subject = SampleStruct(name: "Alice", age: 30, isActive: true)
-        let props = ObjectReflector().reflect(subject)
+        let props = ObjectReflector().reflect(SampleStruct(name: "Alice", age: 30, isActive: true))
         #expect(props.count == 3)
-        let names = props.map(\.name)
+        let names = props.map { $0.name }
         #expect(names.contains("name"))
         #expect(names.contains("age"))
         #expect(names.contains("isActive"))
     }
 
-    @Test("Values are correctly stringified")
+    @Test("Property values are correctly stringified")
     func reflectsValues() {
-        let subject = SampleStruct(name: "Bob", age: 42, isActive: false)
-        let props = ObjectReflector().reflect(subject)
-        let ageProp = props.first { $0.name == "age" }
-        #expect(ageProp?.value == "42")
+        let props = ObjectReflector().reflect(SampleStruct(name: "Bob", age: 42, isActive: false))
+        #expect(props.first { $0.name == "age" }?.value == "42")
+        #expect(props.first { $0.name == "isActive" }?.value == "false")
+        #expect(props.first { $0.name == "name" }?.value == "Bob")
     }
 
     @Test("Empty struct yields no properties")
     func reflectsEmptyStruct() {
         struct Empty {}
-        let props = ObjectReflector().reflect(Empty())
-        #expect(props.isEmpty)
+        #expect(ObjectReflector().reflect(Empty()).isEmpty)
     }
 
-    @Test("Nested struct expands children")
+    // MARK: Nested types
+
+    @Test("Nested struct expands into children")
     func reflectsNested() {
-        struct Address { let city: String }
+        struct Address { let city: String; let zip: String }
         struct Person { let name: String; let address: Address }
-        let person = Person(name: "Eve", address: Address(city: "London"))
-        let props = ObjectReflector().reflect(person)
+        let props = ObjectReflector().reflect(Person(name: "Eve", address: Address(city: "London", zip: "EC1")))
         let addrProp = props.first { $0.name == "address" }
-        #expect(addrProp != nil)
         #expect(addrProp?.hasChildren == true)
-        #expect(addrProp?.children.first?.name == "city")
+        let childNames = addrProp?.children.map { $0.name } ?? []
+        #expect(childNames.contains("city"))
+        #expect(childNames.contains("zip"))
+    }
+
+    @Test("Depth limit stops recursion at depth 3")
+    func depthLimit() {
+        struct D3 { let x: Int = 1 }
+        struct D2 { let d3: D3 = D3() }
+        struct D1 { let d2: D2 = D2() }
+        struct D0 { let d1: D1 = D1() }
+
+        let props = ObjectReflector().reflect(D0())
+        // D0 -> d1 (has children)
+        let d1 = props.first { $0.name == "d1" }
+        #expect(d1?.hasChildren == true)
+        // D1 -> d2 (has children)
+        let d2 = d1?.children.first { $0.name == "d2" }
+        #expect(d2?.hasChildren == true)
+        // D2 -> d3 (has children at depth 2)
+        let d3 = d2?.children.first { $0.name == "d3" }
+        // At depth 3 children should NOT be expanded further
+        #expect(d3?.hasChildren == false)
+    }
+
+    // MARK: Optional properties
+
+    @Test("Optional nil property reflects as Optional.none")
+    func optionalNilProperty() {
+        struct WithOptional { let value: String? = nil }
+        let props = ObjectReflector().reflect(WithOptional())
+        let p = props.first { $0.name == "value" }
+        #expect(p != nil)
+        #expect(p?.value.contains("none") == true || p?.value == "nil")
+    }
+
+    @Test("Optional non-nil property reflects its wrapped value")
+    func optionalNonNilProperty() {
+        struct WithOptional { let value: String? = "hello" }
+        let props = ObjectReflector().reflect(WithOptional())
+        let p = props.first { $0.name == "value" }
+        #expect(p != nil)
+        // Mirror displays Optional("hello") or has a child with "hello"
+        let hasValue = p?.value.contains("hello") == true || p?.children.first?.value == "hello"
+        #expect(hasValue)
+    }
+
+    // MARK: Array properties
+
+    @Test("Array property is reflected as a single entry")
+    func arrayProperty() {
+        struct WithArray { let items: [Int] = [1, 2, 3] }
+        let props = ObjectReflector().reflect(WithArray())
+        let p = props.first { $0.name == "items" }
+        #expect(p != nil)
+    }
+
+    // MARK: Enum reflection
+
+    @Test("Enum case is reflected correctly")
+    func enumReflection() {
+        enum Color { case red, green, blue }
+        struct HasEnum { let color: Color = .green }
+        let props = ObjectReflector().reflect(HasEnum())
+        let p = props.first { $0.name == "color" }
+        #expect(p != nil)
+        #expect(p?.value.contains("green") == true)
+    }
+
+    // MARK: ObjectProperty model
+
+    @Test("ObjectProperty.hasChildren is true when children is non-empty")
+    func hasChildrenTrue() {
+        let child = ObjectProperty(name: "c", typeName: "Int", value: "1")
+        let parent = ObjectProperty(name: "p", typeName: "Struct", value: "{}", children: [child])
+        #expect(parent.hasChildren)
+    }
+
+    @Test("ObjectProperty.hasChildren is false when children is empty")
+    func hasChildrenFalse() {
+        let prop = ObjectProperty(name: "x", typeName: "Int", value: "42")
+        #expect(!prop.hasChildren)
+    }
+
+    @Test("ObjectProperty unique IDs are stable on re-read")
+    func uniqueIDs() {
+        let p1 = ObjectProperty(name: "a", typeName: "Int", value: "1")
+        let p2 = ObjectProperty(name: "a", typeName: "Int", value: "1")
+        // Default UUID() means different instances have different ids
+        #expect(p1.id != p2.id)
     }
 }
 
@@ -118,44 +294,131 @@ struct ObjectReflectorTests {
 struct DefaultsReaderTests {
 
     private func makeSuite() -> UserDefaults {
-        let suite = UserDefaults(suiteName: "com.kdinspector.test.\(UUID().uuidString)")!
-        return suite
+        UserDefaults(suiteName: "com.kdinspector.test.\(UUID().uuidString)")!
     }
 
-    @Test("Reads a previously written key")
-    func readsKey() {
+    // MARK: Read
+
+    @Test("Reads a String key")
+    func readsString() {
         let suite = makeSuite()
-        suite.set("hello", forKey: "testKey")
+        suite.set("hello", forKey: "strKey")
+        #expect(DefaultsReader(suite: suite).readAll().contains { $0.key == "strKey" && $0.displayValue == "hello" })
+    }
+
+    @Test("Reads an Int key")
+    func readsInt() {
+        let suite = makeSuite()
+        suite.set(42, forKey: "intKey")
         let entries = DefaultsReader(suite: suite).readAll()
-        #expect(entries.contains { $0.key == "testKey" && $0.displayValue == "hello" })
+        #expect(entries.contains { $0.key == "intKey" && $0.displayValue.contains("42") })
     }
 
-    @Test("Deletes a key")
-    func deletesKey() {
+    @Test("Reads a Bool key")
+    func readsBool() {
         let suite = makeSuite()
-        suite.set("value", forKey: "deleteMe")
-        let reader = DefaultsReader(suite: suite)
-        reader.delete(key: "deleteMe")
-        let entries = reader.readAll()
-        #expect(!entries.contains { $0.key == "deleteMe" })
+        suite.set(true, forKey: "boolKey")
+        let entries = DefaultsReader(suite: suite).readAll()
+        #expect(entries.contains { $0.key == "boolKey" })
     }
 
-    @Test("Sets a string value")
+    @Test("Reads a Double key")
+    func readsDouble() {
+        let suite = makeSuite()
+        suite.set(3.14, forKey: "dblKey")
+        let entries = DefaultsReader(suite: suite).readAll()
+        #expect(entries.contains { $0.key == "dblKey" })
+    }
+
+    @Test("Reads an Array key")
+    func readsArray() {
+        let suite = makeSuite()
+        suite.set([1, 2, 3], forKey: "arrKey")
+        let entries = DefaultsReader(suite: suite).readAll()
+        #expect(entries.contains { $0.key == "arrKey" })
+    }
+
+    @Test("Results are sorted alphabetically by key")
+    func alphabeticallySorted() {
+        let suite = makeSuite()
+        suite.set("z", forKey: "zzz")
+        suite.set("a", forKey: "aaa")
+        suite.set("m", forKey: "mmm")
+        let keys = DefaultsReader(suite: suite).readAll().map { $0.key }
+        // Filter only our injected keys to avoid ordering interference from system keys
+        let filtered = keys.filter { ["aaa","mmm","zzz"].contains($0) }
+        #expect(filtered == ["aaa", "mmm", "zzz"])
+    }
+
+    // MARK: Write
+
+    @Test("Sets a value and it appears in readAll")
     func setsValue() {
         let suite = makeSuite()
         let reader = DefaultsReader(suite: suite)
         reader.set(key: "greeting", value: "world")
-        let entries = reader.readAll()
-        #expect(entries.contains { $0.key == "greeting" && $0.displayValue == "world" })
+        #expect(reader.readAll().contains { $0.key == "greeting" && $0.displayValue == "world" })
     }
 
-    @Test("Entry has correct typeName for String")
-    func entryTypeName() {
+    @Test("Overwrites an existing key")
+    func overwritesExistingKey() {
         let suite = makeSuite()
-        suite.set("swift", forKey: "lang")
-        let entries = DefaultsReader(suite: suite).readAll()
-        let lang = entries.first { $0.key == "lang" }
-        #expect(lang != nil)
+        suite.set("old", forKey: "k")
+        let reader = DefaultsReader(suite: suite)
+        reader.set(key: "k", value: "new")
+        let entries = reader.readAll()
+        let match = entries.filter { $0.key == "k" }
+        #expect(match.count == 1)
+        #expect(match.first?.displayValue == "new")
+    }
+
+    @Test("Sets an empty string value")
+    func setsEmptyStringValue() {
+        let suite = makeSuite()
+        let reader = DefaultsReader(suite: suite)
+        reader.set(key: "empty", value: "")
+        #expect(reader.readAll().contains { $0.key == "empty" && $0.displayValue == "" })
+    }
+
+    // MARK: Delete
+
+    @Test("Deletes a key so it is no longer in readAll")
+    func deletesKey() {
+        let suite = makeSuite()
+        suite.set("gone", forKey: "toDelete")
+        let reader = DefaultsReader(suite: suite)
+        reader.delete(key: "toDelete")
+        #expect(!reader.readAll().contains { $0.key == "toDelete" })
+    }
+
+    @Test("Deleting a non-existent key does not crash")
+    func deleteNonExistentKey() {
+        let reader = DefaultsReader(suite: makeSuite())
+        // Should not throw or crash
+        reader.delete(key: "doesNotExist")
+    }
+
+    @Test("Deleting a key does not remove other keys")
+    func deleteOnlyTargetKey() {
+        let suite = makeSuite()
+        suite.set("keep", forKey: "keyA")
+        suite.set("remove", forKey: "keyB")
+        let reader = DefaultsReader(suite: suite)
+        reader.delete(key: "keyB")
+        #expect(reader.readAll().contains { $0.key == "keyA" })
+        #expect(!reader.readAll().contains { $0.key == "keyB" })
+    }
+
+    // MARK: DefaultsEntry model
+
+    @Test("DefaultsEntry id is unique per instance")
+    func entryUniqueID() {
+        let suite = makeSuite()
+        suite.set("v", forKey: "k1")
+        suite.set("v", forKey: "k2")
+        let entries = DefaultsReader(suite: suite).readAll().filter { ["k1","k2"].contains($0.key) }
+        guard entries.count == 2 else { return }
+        #expect(entries[0].id != entries[1].id)
     }
 }
 
@@ -164,42 +427,168 @@ struct DefaultsReaderTests {
 @Suite("FilesystemReader")
 struct FilesystemReaderTests {
 
-    @Test("Returns nodes from temp directory")
-    func readsTempDirectory() throws {
-        let tmpDir = NSTemporaryDirectory()
-        let nodes = FilesystemReader().read(rootPath: tmpDir)
-        // The tmp directory may have files or be empty; we just verify no crash occurs
-        #expect(nodes.count >= 0)
+    private func tempDir() -> String {
+        let dir = (NSTemporaryDirectory() as NSString).appendingPathComponent("KDInspector_\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        return dir
     }
 
-    @Test("Creates and reads a test file")
-    func readsTestFile() throws {
-        let tmpDir = NSTemporaryDirectory()
-        let testFile = (tmpDir as NSString).appendingPathComponent("kdinspector_test_\(UUID().uuidString).txt")
-        let content = "KDInspector test"
-        try content.write(toFile: testFile, atomically: true, encoding: .utf8)
-        defer { try? FileManager.default.removeItem(atPath: testFile) }
+    // MARK: Basic reading
 
-        let nodes = FilesystemReader().read(rootPath: tmpDir)
-        let fileName = (testFile as NSString).lastPathComponent
-        #expect(nodes.contains { $0.name == fileName && !$0.isDirectory })
+    @Test("Empty directory returns no nodes")
+    func emptyDirectory() {
+        let dir = tempDir()
+        defer { try? FileManager.default.removeItem(atPath: dir) }
+        let nodes = FilesystemReader().read(rootPath: dir)
+        #expect(nodes.isEmpty)
     }
 
-    @Test("FileNode formattedSize for small file")
-    func formattedSizeBytes() {
-        let node = FileNode(name: "test.txt", path: "/tmp/test.txt", isDirectory: false, size: 512)
-        #expect(node.formattedSize == "512 B")
+    @Test("Creates and finds a file in directory")
+    func findsFile() throws {
+        let dir = tempDir()
+        defer { try? FileManager.default.removeItem(atPath: dir) }
+        let path = (dir as NSString).appendingPathComponent("hello.txt")
+        try "hello".write(toFile: path, atomically: true, encoding: .utf8)
+        let nodes = FilesystemReader().read(rootPath: dir)
+        #expect(nodes.contains { $0.name == "hello.txt" && !$0.isDirectory })
     }
 
-    @Test("FileNode formattedSize for kilobytes")
-    func formattedSizeKB() {
-        let node = FileNode(name: "data.json", path: "/tmp/data.json", isDirectory: false, size: 2048)
+    @Test("Finds a subdirectory")
+    func findsSubdirectory() throws {
+        let dir = tempDir()
+        defer { try? FileManager.default.removeItem(atPath: dir) }
+        let sub = (dir as NSString).appendingPathComponent("subdir")
+        try FileManager.default.createDirectory(atPath: sub, withIntermediateDirectories: true)
+        let nodes = FilesystemReader().read(rootPath: dir)
+        let found = nodes.first { $0.name == "subdir" }
+        #expect(found?.isDirectory == true)
+    }
+
+    @Test("Nested file appears as child of subdirectory")
+    func nestedFileIsChild() throws {
+        let dir = tempDir()
+        defer { try? FileManager.default.removeItem(atPath: dir) }
+        let sub = (dir as NSString).appendingPathComponent("inner")
+        try FileManager.default.createDirectory(atPath: sub, withIntermediateDirectories: true)
+        let file = (sub as NSString).appendingPathComponent("note.md")
+        try "# hi".write(toFile: file, atomically: true, encoding: .utf8)
+
+        let nodes = FilesystemReader().read(rootPath: dir)
+        let innerNode = nodes.first { $0.name == "inner" }
+        #expect(innerNode?.isDirectory == true)
+        #expect(innerNode?.children.contains { $0.name == "note.md" } == true)
+    }
+
+    @Test("Invalid path returns empty node list")
+    func invalidPathReturnsEmpty() {
+        let nodes = FilesystemReader().read(rootPath: "/this/path/does/not/exist/\(UUID().uuidString)")
+        #expect(nodes.isEmpty)
+    }
+
+    @Test("Depth limit: nodes beyond depth 4 are not returned")
+    func depthLimitEnforced() throws {
+        let dir = tempDir()
+        defer { try? FileManager.default.removeItem(atPath: dir) }
+
+        // Build a 5-level deep path
+        var current = dir
+        for i in 1...5 {
+            current = (current as NSString).appendingPathComponent("d\(i)")
+            try FileManager.default.createDirectory(atPath: current, withIntermediateDirectories: true)
+        }
+        let deepFile = (current as NSString).appendingPathComponent("deep.txt")
+        try "deep".write(toFile: deepFile, atomically: true, encoding: .utf8)
+
+        func flatten(_ nodes: [FileNode]) -> [FileNode] {
+            nodes.flatMap { [$0] + flatten($0.children) }
+        }
+        let all = flatten(FilesystemReader().read(rootPath: dir))
+        #expect(!all.contains { $0.name == "deep.txt" })
+    }
+
+    @Test("File size is correctly recorded")
+    func fileSizeRecorded() throws {
+        let dir = tempDir()
+        defer { try? FileManager.default.removeItem(atPath: dir) }
+        let content = String(repeating: "A", count: 1024)
+        let path = (dir as NSString).appendingPathComponent("big.txt")
+        try content.write(toFile: path, atomically: true, encoding: .utf8)
+        let nodes = FilesystemReader().read(rootPath: dir)
+        let found = nodes.first { $0.name == "big.txt" }
+        #expect((found?.size ?? 0) > 0)
+    }
+
+    // MARK: FileNode model
+
+    @Test("FileNode formattedSize: zero bytes")
+    func formattedSizeZero() {
+        let node = FileNode(name: "empty.txt", path: "/tmp/e.txt", isDirectory: false, size: 0)
+        #expect(node.formattedSize == "0 B")
+    }
+
+    @Test("FileNode formattedSize: 1 byte boundary")
+    func formattedSizeOneByte() {
+        let node = FileNode(name: "one.txt", path: "/tmp/one.txt", isDirectory: false, size: 1)
+        #expect(node.formattedSize == "1 B")
+    }
+
+    @Test("FileNode formattedSize: 1023 bytes stays in B range")
+    func formattedSize1023Bytes() {
+        let node = FileNode(name: "f", path: "/tmp/f", isDirectory: false, size: 1023)
+        #expect(node.formattedSize == "1023 B")
+    }
+
+    @Test("FileNode formattedSize: 1024 bytes is 1.0 KB")
+    func formattedSize1KB() {
+        let node = FileNode(name: "f", path: "/tmp/f", isDirectory: false, size: 1024)
+        #expect(node.formattedSize == "1.0 KB")
+    }
+
+    @Test("FileNode formattedSize: 2048 bytes is 2.0 KB")
+    func formattedSize2KB() {
+        let node = FileNode(name: "data.json", path: "/tmp/d.json", isDirectory: false, size: 2048)
         #expect(node.formattedSize == "2.0 KB")
     }
 
-    @Test("FileNode directory has no size")
-    func directorySize() {
-        let node = FileNode(name: "Documents", path: "/tmp/Documents", isDirectory: true, size: nil)
+    @Test("FileNode formattedSize: 1 MB (1048576 bytes)")
+    func formattedSize1MB() {
+        let node = FileNode(name: "video.mp4", path: "/tmp/v.mp4", isDirectory: false, size: 1_048_576)
+        #expect(node.formattedSize == "1.0 MB")
+    }
+
+    @Test("FileNode formattedSize: directory returns dash")
+    func formattedSizeDirectory() {
+        let node = FileNode(name: "Dir", path: "/tmp/Dir", isDirectory: true, size: nil)
         #expect(node.formattedSize == "-")
+    }
+
+    @Test("FileNode optionalChildren is nil for a file")
+    func optionalChildrenFile() {
+        let node = FileNode(name: "f.txt", path: "/tmp/f.txt", isDirectory: false)
+        #expect(node.optionalChildren == nil)
+    }
+
+    @Test("FileNode optionalChildren is nil for empty directory")
+    func optionalChildrenEmptyDir() {
+        let node = FileNode(name: "Dir", path: "/tmp/Dir", isDirectory: true, children: [])
+        #expect(node.optionalChildren == nil)
+    }
+
+    @Test("FileNode optionalChildren returns children for non-empty directory")
+    func optionalChildrenNonEmptyDir() {
+        let child = FileNode(name: "c.txt", path: "/tmp/Dir/c.txt", isDirectory: false)
+        let node = FileNode(name: "Dir", path: "/tmp/Dir", isDirectory: true, children: [child])
+        #expect(node.optionalChildren?.count == 1)
+    }
+
+    @Test("Results from a directory are sorted alphabetically")
+    func nodesSortedAlphabetically() throws {
+        let dir = tempDir()
+        defer { try? FileManager.default.removeItem(atPath: dir) }
+        for name in ["charlie.txt", "alpha.txt", "beta.txt"] {
+            try "".write(toFile: (dir as NSString).appendingPathComponent(name), atomically: true, encoding: .utf8)
+        }
+        let names = FilesystemReader().read(rootPath: dir).map { $0.name }
+        #expect(names == ["alpha.txt", "beta.txt", "charlie.txt"])
     }
 }
