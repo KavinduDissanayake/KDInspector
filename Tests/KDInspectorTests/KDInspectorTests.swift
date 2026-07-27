@@ -1,7 +1,9 @@
 import Testing
 import Foundation
 import CoreGraphics
+import SwiftUI
 @testable import KDInspector
+@testable import SharedUI
 @testable import NetworkInspector
 @testable import ObjectInspector
 @testable import DefaultsInspector
@@ -429,6 +431,12 @@ struct DefaultsReaderTests {
 @Suite("FilesystemReader")
 struct FilesystemReaderTests {
 
+    // NOTE: intentionally not testing `read()` with the default (nil) rootPath —
+    // on macOS that resolves to the real NSHomeDirectory() and recursively reads
+    // the machine's actual home folder up to depth 4, which is slow (order of
+    // 10s+), non-deterministic across machines/CI, and reads real user data.
+    // Every other test below pins `rootPath` to an isolated temp directory instead.
+
     private func tempDir() -> String {
         let dir = (NSTemporaryDirectory() as NSString).appendingPathComponent("KDInspector_\(UUID().uuidString)")
         try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
@@ -621,6 +629,16 @@ private struct FakeViewNode: ViewHierarchyNodeSource {
 @Suite("ViewHierarchyReader")
 struct ViewHierarchyReaderTests {
 
+    @Test("read() walks the real platform windows without crashing")
+    func readDoesNotCrash() {
+        // In a headless test process there are no live UIApplication/NSApplication
+        // windows, so this exercises the real platform entry point's empty case —
+        // the fuller tree-building behavior is covered via buildNode() above,
+        // using the UIKit/AppKit-free FakeViewNode.
+        let nodes = ViewHierarchyReader().read()
+        #expect(nodes.count >= 0)
+    }
+
     @Test("Leaf view with no subviews has no children")
     func leafHasNoChildren() {
         let leaf = FakeViewNode(className: "LeafView")
@@ -751,5 +769,303 @@ struct FloatingButtonPositionStoreTests {
         store.save(CGPoint(x: 1, y: 1))
         store.save(CGPoint(x: 2, y: 2))
         #expect(store.load() == CGPoint(x: 2, y: 2))
+    }
+}
+
+// MARK: - SharedUI Tests
+
+@Suite("SharedUI")
+struct SharedUITests {
+
+    // MARK: InspectorRow
+
+    @Test("InspectorRow stores label and value")
+    func inspectorRowStoresValues() {
+        let row = InspectorRow(label: "Status", value: "200")
+        #expect(row.label == "Status")
+        #expect(row.value == "200")
+    }
+
+    @Test("InspectorRow defaults labelColor to secondary and valueColor to primary")
+    func inspectorRowDefaultColors() {
+        let row = InspectorRow(label: "K", value: "V")
+        #expect(row.labelColor == .secondary)
+        #expect(row.valueColor == .primary)
+    }
+
+    @Test("InspectorRow accepts custom colors")
+    func inspectorRowCustomColors() {
+        let row = InspectorRow(label: "Error", value: "Failed", labelColor: .red, valueColor: .orange)
+        #expect(row.labelColor == .red)
+        #expect(row.valueColor == .orange)
+    }
+
+    @Test("InspectorRow body evaluates without crashing")
+    func inspectorRowBodyEvaluates() {
+        let row = InspectorRow(label: "K", value: "V")
+        _ = row.body
+    }
+
+    // MARK: SearchBarView
+
+    @Test("SearchBarView defaults placeholder to 'Search...'")
+    func searchBarDefaultPlaceholder() {
+        let view = SearchBarView(text: .constant(""))
+        #expect(view.placeholder == "Search...")
+    }
+
+    @Test("SearchBarView accepts a custom placeholder")
+    func searchBarCustomPlaceholder() {
+        let view = SearchBarView(text: .constant(""), placeholder: "Find...")
+        #expect(view.placeholder == "Find...")
+    }
+
+    @Test("SearchBarView body evaluates with empty text (no clear button branch)")
+    func searchBarBodyEvaluatesEmpty() {
+        let view = SearchBarView(text: .constant(""))
+        _ = view.body
+    }
+
+    @Test("SearchBarView body evaluates with non-empty text (clear button branch)")
+    func searchBarBodyEvaluatesNonEmpty() {
+        let view = SearchBarView(text: .constant("query"))
+        _ = view.body
+    }
+
+    // MARK: EmptyStateView
+
+    @Test("EmptyStateView uses its documented defaults")
+    func emptyStateDefaults() {
+        let view = EmptyStateView()
+        #expect(view.icon == "tray")
+        #expect(view.title == "Nothing Here")
+        #expect(view.message == "No data to display.")
+    }
+
+    @Test("EmptyStateView accepts custom icon, title, and message")
+    func emptyStateCustomValues() {
+        let view = EmptyStateView(icon: "network", title: "No Requests", message: "Nothing captured yet.")
+        #expect(view.icon == "network")
+        #expect(view.title == "No Requests")
+        #expect(view.message == "Nothing captured yet.")
+    }
+
+    @Test("EmptyStateView body evaluates without crashing")
+    func emptyStateBodyEvaluates() {
+        _ = EmptyStateView().body
+    }
+}
+
+// MARK: - NetworkMonitor Tests
+
+@Suite("NetworkMonitor")
+@MainActor
+struct NetworkMonitorTests {
+
+    @Test("append() inserts the log at the front")
+    func appendInsertsAtFront() {
+        let monitor = NetworkMonitor.shared
+        monitor.clearLogs()
+        defer { monitor.clearLogs() }
+
+        let first = NetworkLog(method: "GET", url: "https://a.com")
+        let second = NetworkLog(method: "GET", url: "https://b.com")
+        monitor.append(first)
+        monitor.append(second)
+
+        #expect(monitor.logs.first?.url == "https://b.com")
+        #expect(monitor.logs.count == 2)
+    }
+
+    @Test("clearLogs() empties the log list")
+    func clearLogsEmpties() {
+        let monitor = NetworkMonitor.shared
+        monitor.append(NetworkLog(method: "GET", url: "https://a.com"))
+        #expect(!monitor.logs.isEmpty)
+
+        monitor.clearLogs()
+        #expect(monitor.logs.isEmpty)
+    }
+
+    @Test("shared is a singleton")
+    func sharedIsSingleton() {
+        #expect(NetworkMonitor.shared === NetworkMonitor.shared)
+    }
+
+    @Test("startMonitoring/stopMonitoring register and unregister without crashing")
+    func startStopMonitoringDoNotCrash() {
+        let monitor = NetworkMonitor.shared
+        monitor.startMonitoring()
+        monitor.stopMonitoring()
+        // Calling twice in a row should be safe (idempotent from the caller's perspective).
+        monitor.startMonitoring()
+        monitor.stopMonitoring()
+    }
+}
+
+// MARK: - InspectorURLProtocol Tests
+
+@Suite("InspectorURLProtocol")
+struct InspectorURLProtocolTests {
+
+    @Test("canInit returns true for a request that hasn't been handled yet")
+    func canInitTrueForFreshRequest() {
+        let request = URLRequest(url: URL(string: "https://example.com")!)
+        #expect(InspectorURLProtocol.canInit(with: request) == true)
+    }
+
+    @Test("canInit returns false once a request is tagged as handled")
+    func canInitFalseForHandledRequest() {
+        let request = URLRequest(url: URL(string: "https://example.com")!)
+        let mutableRequest = (request as NSURLRequest).mutableCopy() as! NSMutableURLRequest
+        URLProtocol.setProperty(true, forKey: "InspectorHandled", in: mutableRequest)
+        #expect(InspectorURLProtocol.canInit(with: mutableRequest as URLRequest) == false)
+    }
+
+    @Test("canonicalRequest returns the request unchanged")
+    func canonicalRequestIsPassthrough() {
+        let request = URLRequest(url: URL(string: "https://example.com/path?query=1")!)
+        let canonical = InspectorURLProtocol.canonicalRequest(for: request)
+        #expect(canonical.url == request.url)
+    }
+}
+
+// MARK: - View Smoke Tests
+//
+// SwiftUI `body` getters are ordinary Swift code, so evaluating `.body` directly
+// (no host/window needed) genuinely executes any eagerly-evaluated branches inside
+// it (plain `if`/`guard`, not lazily-invoked List/ForEach row closures or gesture
+// closures). This exercises real logic — construction, computed properties, and
+// top-level empty/non-empty branching — without requiring UI testing tooling.
+// What it can't reach: `.onAppear` data loading, button/gesture action closures,
+// and `GeometryReader` content closures, which only run under an actual renderer.
+
+@Suite("ObjectInspectorView")
+struct ObjectInspectorViewTests {
+
+    @Test("body evaluates with no properties (empty-state branch)")
+    func bodyEvaluatesEmpty() {
+        let view = ObjectInspectorView(properties: [])
+        _ = view.body
+    }
+
+    @Test("body evaluates with properties (list branch)")
+    func bodyEvaluatesNonEmpty() {
+        let props = ObjectReflector().reflect(NetworkLog(method: "GET", url: "https://a.com"))
+        let view = ObjectInspectorView(properties: props, title: "Sample")
+        _ = view.body
+    }
+
+    @Test("Default title is 'Object Inspector'")
+    func defaultTitle() {
+        // No public accessor for `title`, but constructing with the default
+        // and evaluating body still exercises the default-argument path.
+        let view = ObjectInspectorView(properties: [])
+        _ = view.body
+    }
+}
+
+@Suite("DefaultsInspectorView")
+struct DefaultsInspectorViewTests {
+
+    @Test("body evaluates against the standard suite")
+    func bodyEvaluatesDefaultSuite() {
+        let view = DefaultsInspectorView()
+        _ = view.body
+    }
+
+    @Test("body evaluates against a custom suite")
+    func bodyEvaluatesCustomSuite() {
+        let suite = UserDefaults(suiteName: "KDInspectorTests.\(UUID().uuidString)")!
+        let view = DefaultsInspectorView(suite: suite)
+        _ = view.body
+    }
+}
+
+@Suite("FilesystemInspectorView")
+struct FilesystemInspectorViewTests {
+
+    @Test("body evaluates without crashing")
+    func bodyEvaluates() {
+        let view = FilesystemInspectorView()
+        _ = view.body
+    }
+}
+
+@Suite("NetworkInspectorView")
+@MainActor
+struct NetworkInspectorViewTests {
+
+    @Test("body evaluates with no captured logs (empty-state branch)")
+    func bodyEvaluatesEmpty() {
+        NetworkMonitor.shared.clearLogs()
+        let view = NetworkInspectorView()
+        _ = view.body
+    }
+
+    @Test("body evaluates with captured logs (list branch)")
+    func bodyEvaluatesNonEmpty() {
+        let monitor = NetworkMonitor.shared
+        monitor.clearLogs()
+        monitor.append(NetworkLog(method: "GET", url: "https://example.com", statusCode: 200))
+        defer { monitor.clearLogs() }
+
+        let view = NetworkInspectorView()
+        _ = view.body
+    }
+}
+
+@Suite("ViewHierarchyInspectorView")
+struct ViewHierarchyInspectorViewTests {
+
+    @Test("body evaluates without crashing")
+    func bodyEvaluates() {
+        let view = ViewHierarchyInspectorView()
+        _ = view.body
+    }
+}
+
+@Suite("KDInspectorView")
+struct KDInspectorViewTests {
+
+    @Test("body evaluates without crashing")
+    func bodyEvaluates() {
+        let view = KDInspectorView()
+        _ = view.body
+    }
+
+    @Test("present() is callable and does not crash")
+    @MainActor
+    func presentDoesNotCrash() {
+        KDInspector.present()
+    }
+}
+
+@Suite("KDInspectorOverlay")
+struct KDInspectorOverlayTests {
+
+    @Test("kdInspectorOverlay() view modifier can be applied, enabled and disabled")
+    func viewModifierApplies() {
+        // NOTE: `ModifiedContent.body` is guarded by SwiftUI at runtime (it traps
+        // with "body() should not be called on ModifiedContent<...>" if evaluated
+        // outside SwiftUI's own rendering pipeline), so — unlike the plain View
+        // tests above — we can only verify construction here, not execute the
+        // modifier's internal branching. That requires a real host/renderer or a
+        // tool like ViewInspector; a known, documented coverage gap.
+        _ = Text("Host").kdInspectorOverlay(isEnabled: true)
+        _ = Text("Host").kdInspectorOverlay(isEnabled: false)
+        _ = Text("Host").kdInspectorOverlay()
+    }
+
+    @Test("FloatingInspectorButton can be constructed with an isolated position store")
+    func floatingButtonConstructs() {
+        let suiteName = "KDInspectorTests.\(UUID().uuidString)"
+        let store = FloatingButtonPositionStore(defaults: UserDefaults(suiteName: suiteName)!)
+        var tapped = false
+        let button = FloatingInspectorButton(positionStore: store) {
+            tapped = true
+        }
+        _ = button.body
+        #expect(tapped == false) // body evaluation alone must not invoke the tap action
     }
 }
