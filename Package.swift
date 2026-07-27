@@ -1,24 +1,49 @@
-// swift-tools-version: 6.0
-// The swift-tools-version declares the minimum version of Swift required to build this package.
-
+// swift-tools-version: 5.9
 import PackageDescription
 
 let package = Package(
     name: "KDInspector",
+    platforms: [
+        .iOS(.v17),
+        .macOS(.v14)
+    ],
     products: [
-        // Products define the executables and libraries a package produces, making them visible to other packages.
-        .library(
-            name: "KDInspector",
-            targets: ["KDInspector"]),
+        .library(name: "KDInspector",           targets: ["KDInspector"]),
+        .library(name: "SharedUI",              targets: ["SharedUI"]),
+        .library(name: "NetworkInspector",      targets: ["NetworkInspector"]),
+        .library(name: "ObjectInspector",       targets: ["ObjectInspector"]),
+        .library(name: "DefaultsInspector",     targets: ["DefaultsInspector"]),
+        .library(name: "FilesystemInspector",   targets: ["FilesystemInspector"]),
     ],
     targets: [
-        // Targets are the basic building blocks of a package, defining a module or a test suite.
-        // Targets can depend on other targets in this package and products from dependencies.
+        // Shared UI components
+        .target(name: "SharedUI",           dependencies: []),
+        // Inspector modules
+        .target(name: "NetworkInspector",   dependencies: ["SharedUI"]),
+        .target(name: "ObjectInspector",    dependencies: ["SharedUI"]),
+        .target(name: "DefaultsInspector",  dependencies: ["SharedUI"]),
+        .target(name: "FilesystemInspector",dependencies: ["SharedUI"]),
+        // Main entry point dashboard
         .target(
-            name: "KDInspector"),
+            name: "KDInspector",
+            dependencies: [
+                "SharedUI",
+                "NetworkInspector",
+                "ObjectInspector",
+                "DefaultsInspector",
+                "FilesystemInspector",
+            ]
+        ),
+        // Tests
         .testTarget(
             name: "KDInspectorTests",
-            dependencies: ["KDInspector"]
+            dependencies: [
+                "KDInspector",
+                "NetworkInspector",
+                "ObjectInspector",
+                "DefaultsInspector",
+                "FilesystemInspector",
+            ]
         ),
     ]
 )
