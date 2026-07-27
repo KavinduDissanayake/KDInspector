@@ -5,6 +5,7 @@ import NetworkInspector
 import ObjectInspector
 import DefaultsInspector
 import FilesystemInspector
+import ViewHierarchyInspector
 
 // MARK: - Public Entry Point
 
@@ -15,8 +16,11 @@ import FilesystemInspector
 /// // Activate network monitoring at app start:
 /// NetworkMonitor.shared.startMonitoring()
 ///
-/// // Open the inspector overlay:
-/// KDInspector.present(on: window)
+/// // Easiest integration — a FLEX-style floating button that opens the dashboard:
+/// ContentView().kdInspectorOverlay()
+///
+/// // Or present the dashboard yourself from a shake gesture, debug button, etc.:
+/// .sheet(isPresented: $showInspector) { KDInspectorView() }
 /// ```
 public enum KDInspector {
 
@@ -26,9 +30,9 @@ public enum KDInspector {
     /// - Parameter on: The `UIWindow` to host the overlay (iOS only; macOS opens its own window).
     @MainActor
     public static func present() {
-        // On iOS the recommended integration is to embed KDInspectorView in a .sheet/.fullScreenCover
-        // triggered by a gesture (shake, debug button, etc.).
-        // This method exists as a convenience marker; see KDInspectorView for SwiftUI integration.
+        // The recommended integration is `.kdInspectorOverlay()` (a FLEX-style floating button)
+        // or embedding KDInspectorView in your own .sheet/.fullScreenCover.
+        // This method exists as a convenience marker; see KDInspectorOverlay.swift and KDInspectorView.
     }
 }
 
@@ -63,6 +67,11 @@ public struct KDInspectorView: View {
                 FilesystemInspectorView()
                     .tabItem {
                         Label("Files", systemImage: "folder")
+                    }
+
+                ViewHierarchyInspectorView()
+                    .tabItem {
+                        Label("Hierarchy", systemImage: "square.3.layers.3d")
                     }
 
                 aboutTab
@@ -111,6 +120,7 @@ public struct KDInspectorView: View {
                     AboutModuleRow(icon: "square.stack.3d.up", color: .purple, title: "ObjectInspector", desc: "Reflects Swift objects via Mirror")
                     AboutModuleRow(icon: "gearshape",  color: .gray,   title: "DefaultsInspector",    desc: "Read & edit UserDefaults live")
                     AboutModuleRow(icon: "folder",     color: .yellow, title: "FilesystemInspector",  desc: "Browse the app sandbox")
+                    AboutModuleRow(icon: "square.3.layers.3d", color: .green, title: "ViewHierarchyInspector", desc: "Walk the live UIView/NSView tree")
                 }
 
                 Section("Requirements") {

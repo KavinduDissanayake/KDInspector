@@ -14,6 +14,7 @@ let package = Package(
         .library(name: "ObjectInspector",       targets: ["ObjectInspector"]),
         .library(name: "DefaultsInspector",     targets: ["DefaultsInspector"]),
         .library(name: "FilesystemInspector",   targets: ["FilesystemInspector"]),
+        .library(name: "ViewHierarchyInspector",targets: ["ViewHierarchyInspector"]),
     ],
     targets: [
         // Shared UI components
@@ -23,6 +24,7 @@ let package = Package(
         .target(name: "ObjectInspector",    dependencies: ["SharedUI"]),
         .target(name: "DefaultsInspector",  dependencies: ["SharedUI"]),
         .target(name: "FilesystemInspector",dependencies: ["SharedUI"]),
+        .target(name: "ViewHierarchyInspector", dependencies: ["SharedUI"]),
         // Main entry point dashboard
         .target(
             name: "KDInspector",
@@ -32,6 +34,7 @@ let package = Package(
                 "ObjectInspector",
                 "DefaultsInspector",
                 "FilesystemInspector",
+                "ViewHierarchyInspector",
             ]
         ),
         // Tests
@@ -43,6 +46,7 @@ let package = Package(
                 "ObjectInspector",
                 "DefaultsInspector",
                 "FilesystemInspector",
+                "ViewHierarchyInspector",
             ]
         ),
     ]

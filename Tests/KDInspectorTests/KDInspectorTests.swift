@@ -1,10 +1,12 @@
 import Testing
 import Foundation
+import CoreGraphics
 @testable import KDInspector
 @testable import NetworkInspector
 @testable import ObjectInspector
 @testable import DefaultsInspector
 @testable import FilesystemInspector
+@testable import ViewHierarchyInspector
 
 // MARK: - NetworkLog Tests
 
@@ -590,5 +592,164 @@ struct FilesystemReaderTests {
         }
         let names = FilesystemReader().read(rootPath: dir).map { $0.name }
         #expect(names == ["alpha.txt", "beta.txt", "charlie.txt"])
+    }
+}
+
+// MARK: - ViewHierarchyReader Tests
+
+/// A UIKit/AppKit-free stand-in for a native view, so `ViewHierarchyReader.buildNode`
+/// can be tested deterministically without a live window.
+private struct FakeViewNode: ViewHierarchyNodeSource {
+    let kdClassName: String
+    let kdFrame: CGRect
+    let kdIsHidden: Bool
+    let kdSubviews: [any ViewHierarchyNodeSource]
+
+    init(
+        className: String,
+        frame: CGRect = .zero,
+        isHidden: Bool = false,
+        subviews: [FakeViewNode] = []
+    ) {
+        self.kdClassName = className
+        self.kdFrame = frame
+        self.kdIsHidden = isHidden
+        self.kdSubviews = subviews
+    }
+}
+
+@Suite("ViewHierarchyReader")
+struct ViewHierarchyReaderTests {
+
+    @Test("Leaf view with no subviews has no children")
+    func leafHasNoChildren() {
+        let leaf = FakeViewNode(className: "LeafView")
+        let node = ViewHierarchyReader().buildNode(from: leaf, depth: 0)
+        #expect(node.className == "LeafView")
+        #expect(!node.hasChildren)
+    }
+
+    @Test("A view's subviews become the node's children")
+    func subviewsBecomeChildren() {
+        let child = FakeViewNode(className: "ChildView")
+        let root = FakeViewNode(className: "RootView", subviews: [child])
+        let node = ViewHierarchyReader().buildNode(from: root, depth: 0)
+        #expect(node.children.count == 1)
+        #expect(node.children.first?.className == "ChildView")
+    }
+
+    @Test("Frame and hidden flag are carried over from the source view")
+    func frameAndHiddenCarried() {
+        let frame = CGRect(x: 10, y: 20, width: 100, height: 50)
+        let view = FakeViewNode(className: "V", frame: frame, isHidden: true)
+        let node = ViewHierarchyReader().buildNode(from: view, depth: 0)
+        #expect(node.frame == frame)
+        #expect(node.isHidden == true)
+    }
+
+    @Test("formattedFrame renders origin and size as expected")
+    func formattedFrameRendersCorrectly() {
+        let view = FakeViewNode(className: "V", frame: CGRect(x: 1, y: 2, width: 3, height: 4))
+        let node = ViewHierarchyReader().buildNode(from: view, depth: 0)
+        #expect(node.formattedFrame == "1, 2, 3×4")
+    }
+
+    @Test("Depth limit stops recursion at the configured max depth")
+    func depthLimitEnforced() {
+        // 4 levels deep: root -> a -> b -> c
+        let c = FakeViewNode(className: "C")
+        let b = FakeViewNode(className: "B", subviews: [c])
+        let a = FakeViewNode(className: "A", subviews: [b])
+        let root = FakeViewNode(className: "Root", subviews: [a])
+
+        // maxDepth: 2 means nodes at depth 2 (root=0, a=1, b=2) should not expand further.
+        let node = ViewHierarchyReader(maxDepth: 2).buildNode(from: root, depth: 0)
+        let nodeA = node.children.first
+        let nodeB = nodeA?.children.first
+        #expect(nodeA?.hasChildren == true)   // depth 1 -> has child b
+        #expect(nodeB?.hasChildren == false)  // depth 2 -> should NOT expand to c
+    }
+
+    @Test("optionalChildren is nil for a leaf, non-nil for a parent")
+    func optionalChildrenBehavior() {
+        let leaf = ViewHierarchyReader().buildNode(from: FakeViewNode(className: "Leaf"), depth: 0)
+        #expect(leaf.optionalChildren == nil)
+
+        let parentSource = FakeViewNode(className: "Parent", subviews: [FakeViewNode(className: "Child")])
+        let parent = ViewHierarchyReader().buildNode(from: parentSource, depth: 0)
+        #expect(parent.optionalChildren?.count == 1)
+    }
+}
+
+// MARK: - FloatingButtonLayout Tests
+
+@Suite("FloatingButtonLayout")
+struct FloatingButtonLayoutTests {
+
+    @Test("A point already within bounds is left untouched")
+    func pointWithinBoundsUnchanged() {
+        let point = CGPoint(x: 200, y: 300)
+        let clamped = FloatingButtonLayout.clampedPosition(point, buttonSize: 56, in: CGSize(width: 400, height: 800))
+        #expect(clamped == point)
+    }
+
+    @Test("A point past the right/bottom edge is clamped inward by half the button size")
+    func pointBeyondBottomRightIsClamped() {
+        let clamped = FloatingButtonLayout.clampedPosition(
+            CGPoint(x: 1000, y: 1000), buttonSize: 60, in: CGSize(width: 400, height: 800)
+        )
+        let expectedX: CGFloat = 370
+        let expectedY: CGFloat = 770
+        #expect(clamped.x == expectedX)
+        #expect(clamped.y == expectedY)
+    }
+
+    @Test("A negative point is clamped inward to half the button size")
+    func negativePointIsClamped() {
+        let clamped = FloatingButtonLayout.clampedPosition(
+            CGPoint(x: -50, y: -50), buttonSize: 60, in: CGSize(width: 400, height: 800)
+        )
+        let expectedHalf: CGFloat = 30
+        #expect(clamped.x == expectedHalf)
+        #expect(clamped.y == expectedHalf)
+    }
+
+    @Test("A zero-area container returns the point unchanged")
+    func zeroContainerReturnsUnchanged() {
+        let point = CGPoint(x: 123, y: 456)
+        let clamped = FloatingButtonLayout.clampedPosition(point, buttonSize: 56, in: .zero)
+        #expect(clamped == point)
+    }
+}
+
+// MARK: - FloatingButtonPositionStore Tests
+
+@Suite("FloatingButtonPositionStore")
+struct FloatingButtonPositionStoreTests {
+
+    private func isolatedStore() -> FloatingButtonPositionStore {
+        let suiteName = "KDInspectorTests.\(UUID().uuidString)"
+        return FloatingButtonPositionStore(defaults: UserDefaults(suiteName: suiteName)!)
+    }
+
+    @Test("load() returns nil when nothing has been saved")
+    func loadReturnsNilInitially() {
+        #expect(isolatedStore().load() == nil)
+    }
+
+    @Test("save() then load() round-trips the same point")
+    func saveThenLoadRoundTrips() {
+        let store = isolatedStore()
+        let point = CGPoint(x: 42.5, y: 99.25)
+        store.save(point)
+        #expect(store.load() == point)
+    }
+
+    @Test("Saving a new point overwrites the previous one")
+    func savingOverwritesPreviousValue() {
+        let store = isolatedStore()
+        store.save(CGPoint(x: 1, y: 1))
+        store.save(CGPoint(x: 2, y: 2))
+        #expect(store.load() == CGPoint(x: 2, y: 2))
     }
 }

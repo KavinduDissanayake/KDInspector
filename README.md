@@ -13,8 +13,27 @@
 - 🔍 **ObjectInspector** — reflects any Swift value with the `Mirror` API into an expandable property tree (up to depth 3).
 - ⚙️ **DefaultsInspector** — live reader/editor for `UserDefaults` (any suite), with search, swipe-to-delete, and inline value editing.
 - 📁 **FilesystemInspector** — recursively browses the app sandbox (Documents on iOS, Home on macOS) with a sidebar-style tree, file sizes, and search.
+- 🌳 **ViewHierarchyInspector** — walks the live UIKit/AppKit view tree (all windows down to leaf views) into a searchable, expandable tree showing class name, frame, and visibility.
 - 🖥 **KDInspectorView** — a unified `TabView` dashboard wiring all modules together, ready to drop into a `.sheet`/`.fullScreenCover`.
-- 🧩 Modular targets (`SharedUI`, `NetworkInspector`, `ObjectInspector`, `DefaultsInspector`, `FilesystemInspector`, `KDInspector`) — pull in only the modules you need.
+- 🟢 **Floating overlay button** — a FLEX-style draggable button (`.kdInspectorOverlay()`) that opens the dashboard from anywhere in your app, with its position persisted across launches.
+- 🧩 Modular targets (`SharedUI`, `NetworkInspector`, `ObjectInspector`, `DefaultsInspector`, `FilesystemInspector`, `ViewHierarchyInspector`, `KDInspector`) — pull in only the modules you need.
+
+### FLEX feature parity
+
+KDInspector is inspired by [FLEXTool/FLEX](https://github.com/FLEXTool/FLEX). Coverage so far:
+
+| FLEX capability | KDInspector |
+|---|---|
+| Floating toolbar overlay | ✅ `.kdInspectorOverlay()` |
+| Network request/response history | ✅ `NetworkInspector` |
+| NSUserDefaults live view/edit | ✅ `DefaultsInspector` |
+| Filesystem sandbox browsing | ✅ `FilesystemInspector` |
+| View hierarchy inspection | ✅ `ViewHierarchyInspector` (class, frame, visibility) |
+| Object/ivar inspection | ✅ `ObjectInspector` (Swift `Mirror`-based, not ObjC ivars) |
+| Live property/ivar editing on views | ❌ not yet |
+| SQLite/Realm database browsing | ❌ not yet |
+| Heap scanning / arbitrary class browsing | ❌ not applicable to Swift's runtime model |
+| System log viewer | ❌ not yet |
 
 #### Requirements
 * iOS 17+ / macOS 14+
@@ -47,7 +66,9 @@ Add `"KDInspector"` to your target's dependencies for the full dashboard, or dep
 
 ## Usage
 
-### Full dashboard
+### Floating overlay button (recommended)
+
+The fastest way to integrate — a draggable button that opens the full dashboard from anywhere, styled after FLEX's always-on-top toolbar:
 
 ```swift
 import SwiftUI
@@ -57,17 +78,23 @@ import NetworkInspector
 @main
 struct MyApp: App {
     init() {
-        // Start capturing URLSession traffic as early as possible.
         NetworkMonitor.shared.startMonitoring()
     }
 
     var body: some Scene {
         WindowGroup {
             ContentView()
+                .kdInspectorOverlay() // adds the floating button; disable with isEnabled: false
         }
     }
 }
+```
 
+Drag the button anywhere on screen — its position is remembered (via `UserDefaults`) across app launches. Tapping it presents `KDInspectorView()` as a sheet.
+
+### Full dashboard (manual presentation)
+
+```swift
 struct ContentView: View {
     @State private var showInspector = false
 
@@ -103,19 +130,26 @@ import FilesystemInspector
 FilesystemInspectorView()
 ```
 
+```swift
+import ViewHierarchyInspector
+
+ViewHierarchyInspectorView()
+```
+
 ## Project Structure
 
 ```
 KDInspector/
 ├── Sources/
-│   ├── SharedUI/               # Reusable rows, search bar, empty state — shared across modules
-│   ├── NetworkInspector/       # URLSession capture, log model, list + detail views
-│   ├── ObjectInspector/        # Mirror-based reflection, property tree view
-│   ├── DefaultsInspector/      # UserDefaults reader/editor
-│   ├── FilesystemInspector/    # Sandbox filesystem browser
-│   └── KDInspector/            # Dashboard (KDInspectorView) wiring all modules together
+│   ├── SharedUI/                 # Reusable rows, search bar, empty state — shared across modules
+│   ├── NetworkInspector/         # URLSession capture, log model, list + detail views
+│   ├── ObjectInspector/          # Mirror-based reflection, property tree view
+│   ├── DefaultsInspector/        # UserDefaults reader/editor
+│   ├── FilesystemInspector/      # Sandbox filesystem browser
+│   ├── ViewHierarchyInspector/   # Live UIKit/AppKit view tree walker
+│   └── KDInspector/              # Dashboard (KDInspectorView) + floating overlay button
 └── Tests/
-    └── KDInspectorTests/       # Swift Testing suite covering all modules
+    └── KDInspectorTests/         # Swift Testing suite covering all modules
 ```
 
 ## License
