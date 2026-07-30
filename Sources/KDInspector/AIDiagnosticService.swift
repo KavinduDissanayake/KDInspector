@@ -31,7 +31,7 @@ public actor AIDiagnosticService {
         #endif
         
         #if canImport(FoundationModels)
-        if #available(iOS 19.0, macOS 26.0, *) {
+        if #available(iOS 19.0, macOS 16.0, *) {
             guard SystemLanguageModel.default.isAvailable else {
                 throw NSError(
                     domain: "com.kdinspector.AIInvestigator",
@@ -76,7 +76,7 @@ public actor AIDiagnosticService {
             throw NSError(
                 domain: "com.kdinspector.AIInvestigator",
                 code: 501,
-                userInfo: [NSLocalizedDescriptionKey: "Apple Intelligence is only supported on iOS 19+ and macOS 26.0+ in this build."]
+                userInfo: [NSLocalizedDescriptionKey: "Apple Intelligence is only supported on iOS 19+ and macOS 16.0+ in this build."]
             )
         }
         #else
