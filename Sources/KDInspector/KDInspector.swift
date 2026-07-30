@@ -74,6 +74,11 @@ public struct KDInspectorView: View {
                         Label("Hierarchy", systemImage: "square.3.layers.3d")
                     }
 
+                AIInvestigatorView()
+                    .tabItem {
+                        Label("Investigator", systemImage: "sparkles")
+                    }
+
                 aboutTab
                     .tabItem {
                         Label("About", systemImage: "info.circle")
@@ -121,12 +126,13 @@ public struct KDInspectorView: View {
                     AboutModuleRow(icon: "gearshape",  color: .gray,   title: "DefaultsInspector",    desc: "Read & edit UserDefaults live")
                     AboutModuleRow(icon: "folder",     color: .yellow, title: "FilesystemInspector",  desc: "Browse the app sandbox")
                     AboutModuleRow(icon: "square.3.layers.3d", color: .green, title: "ViewHierarchyInspector", desc: "Walk the live UIView/NSView tree")
+                    AboutModuleRow(icon: "sparkles",   color: .indigo, title: "AIInvestigator",       desc: "AI-powered diagnostics using Gemini")
                 }
 
                 Section("Requirements") {
                     InspectorRow(label: "Swift",    value: "5.9+")
-                    InspectorRow(label: "iOS",      value: "17.0+")
-                    InspectorRow(label: "macOS",    value: "14.0+")
+                    InspectorRow(label: "iOS",      value: "16.0+")
+                    InspectorRow(label: "macOS",    value: "13.0+")
                 }
 
                 Section {

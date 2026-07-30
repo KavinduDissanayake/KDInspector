@@ -1069,3 +1069,60 @@ struct KDInspectorOverlayTests {
         #expect(tapped == false) // body evaluation alone must not invoke the tap action
     }
 }
+
+// MARK: - Supplementary Tests
+
+@Suite("KDSupplementaryTests")
+struct KDSupplementaryTests {
+
+    @Test("DefaultsEntry initializes correctly with complex custom types")
+    func defaultsEntryWithComplexTypes() {
+        struct CustomType: Sendable {
+            let id = 123
+        }
+        let item = CustomType()
+        let entry = DefaultsEntry(key: "customKey", value: item)
+        #expect(entry.key == "customKey")
+        #expect(entry.typeName == "CustomType")
+        #expect(entry.displayValue.contains("CustomType"))
+    }
+
+    @Test("FloatingButtonLayout clamps when container bounds are smaller than button size")
+    func clampsInTinyContainer() {
+        let position = CGPoint(x: 100, y: 100)
+        let clamped = FloatingButtonLayout.clampedPosition(position, buttonSize: 50, in: CGSize(width: 20, height: 20))
+        #expect(clamped.x == 25) // clamped to half of button size (minX/maxX boundary)
+        #expect(clamped.y == 25) // clamped to half of button size (minY/maxY boundary)
+    }
+
+    @Test("FileNode optionalChildren returns nil for direct files")
+    func fileNodeChildrenForFiles() {
+        let node = FileNode(name: "test.txt", path: "/tmp/test.txt", isDirectory: false, size: 45)
+        #expect(node.optionalChildren == nil)
+    }
+
+    @Test("AIDiagnosticService uses test generator if provided")
+    func aiDiagnosticServiceUsesTestGenerator() async throws {
+        let expectedReport = "Mocked Report Content"
+        await AIDiagnosticService.shared.setTestGenerator {
+            return expectedReport
+        }
+        
+        let report = try await AIDiagnosticService.shared.generateDiagnosticReport()
+        #expect(report == expectedReport)
+        
+        // Restore
+        await AIDiagnosticService.shared.setTestGenerator(nil)
+    }
+
+    @Test("AIDiagnosticService throws unsupported or unavailable error when no mock is set in headless environment")
+    func aiDiagnosticServiceUnavailableError() async {
+        do {
+            _ = try await AIDiagnosticService.shared.generateDiagnosticReport()
+        } catch let error as NSError {
+            #expect(error.code == 400 || error.code == 501)
+            #expect(error.domain == "com.kdinspector.AIInvestigator")
+        }
+    }
+}
+

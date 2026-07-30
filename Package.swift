@@ -4,8 +4,8 @@ import PackageDescription
 let package = Package(
     name: "KDInspector",
     platforms: [
-        .iOS(.v17),
-        .macOS(.v14)
+        .iOS(.v16),
+        .macOS(.v13)
     ],
     products: [
         .library(name: "KDInspector",           targets: ["KDInspector"]),
@@ -16,6 +16,7 @@ let package = Package(
         .library(name: "FilesystemInspector",   targets: ["FilesystemInspector"]),
         .library(name: "ViewHierarchyInspector",targets: ["ViewHierarchyInspector"]),
     ],
+    dependencies: [],
     targets: [
         // Shared UI components
         .target(name: "SharedUI",           dependencies: []),
@@ -34,7 +35,7 @@ let package = Package(
                 "ObjectInspector",
                 "DefaultsInspector",
                 "FilesystemInspector",
-                "ViewHierarchyInspector",
+                "ViewHierarchyInspector"
             ]
         ),
         // Tests
