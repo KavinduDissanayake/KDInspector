@@ -9,6 +9,7 @@ import SwiftUI
 @testable import DefaultsInspector
 @testable import FilesystemInspector
 @testable import ViewHierarchyInspector
+@testable import ConsoleInspector
 
 // MARK: - NetworkLog Tests
 
@@ -858,7 +859,7 @@ struct SharedUITests {
 
 // MARK: - NetworkMonitor Tests
 
-@Suite("NetworkMonitor")
+@Suite("NetworkMonitor", .serialized)
 @MainActor
 struct NetworkMonitorTests {
 
@@ -992,7 +993,7 @@ struct FilesystemInspectorViewTests {
     }
 }
 
-@Suite("NetworkInspectorView")
+@Suite("NetworkInspectorView", .serialized)
 @MainActor
 struct NetworkInspectorViewTests {
 
@@ -1123,6 +1124,226 @@ struct KDSupplementaryTests {
             #expect(error.code == 400 || error.code == 501)
             #expect(error.domain == "com.kdinspector.AIInvestigator")
         }
+    }
+}
+
+// MARK: - v1.1.0 End-to-End Tests (ConsoleInspector, cURL, Stream Capture, Presentation & Diagnostics)
+
+@Suite("ConsoleInspector")
+@MainActor
+struct ConsoleInspectorTests {
+
+    @Test("Records entries newest-first, enforces maxEntries ring buffer, filters, and exports transcript")
+    func consoleLogLifecycle() {
+        let store = ConsoleLogStore(maxEntries: 3)
+        let t1 = Date(timeIntervalSince1970: 1_700_000_001)
+        let t2 = Date(timeIntervalSince1970: 1_700_000_002)
+        let t3 = Date(timeIntervalSince1970: 1_700_000_003)
+        let t4 = Date(timeIntervalSince1970: 1_700_000_004)
+
+        store.record(level: .debug, category: "Boot", message: "Step 1", timestamp: t1)
+        store.record(level: .info, category: "Auth", message: "Token refreshed", timestamp: t2)
+        store.record(level: .warning, category: "Network", message: "Slow response 1800ms", timestamp: t3)
+        store.record(level: .error, category: "Auth", message: "401 Unauthorized", timestamp: t4)
+
+        // Oldest entry ("Step 1") evicted due to maxEntries = 3
+        #expect(store.entries.count == 3)
+        #expect(store.entries.first?.message == "401 Unauthorized")
+        #expect(!store.entries.contains { $0.message == "Step 1" })
+
+        // Level filter
+        let errorsOnly = store.filteredEntries(level: .error)
+        #expect(errorsOnly.count == 1)
+        #expect(errorsOnly.first?.category == "Auth")
+
+        // Query filter across category & message
+        let authEntries = store.filteredEntries(query: "auth")
+        #expect(authEntries.count == 2)
+
+        // Export transcript in chronological order (oldest -> newest)
+        let transcript = store.exportTranscript(query: "auth")
+        let lines = transcript.split(separator: "\n")
+        #expect(lines.count == 2)
+        #expect(lines[0].contains("Token refreshed"))
+        #expect(lines[1].contains("401 Unauthorized"))
+
+        // Clear
+        store.clear()
+        #expect(store.entries.isEmpty)
+    }
+
+    @Test("importRecentSystemLogsAsync executes off main thread without crashing")
+    func importOSLogsSafe() async {
+        let store = ConsoleLogStore(maxEntries: 20)
+        let count = await store.importRecentSystemLogsAsync(since: 5, limit: 10)
+        #expect(count >= 0)
+    }
+
+    @Test("ConsoleInspectorView evaluates both empty and populated states")
+    func consoleViewEvaluates() {
+        let store = ConsoleLogStore(maxEntries: 10)
+        let emptyView = ConsoleInspectorView(store: store)
+        _ = emptyView.body
+
+        store.record(level: .error, category: "DB", message: "Migration failed")
+        let populatedView = ConsoleInspectorView(store: store)
+        _ = populatedView.body
+    }
+}
+
+@Suite("NetworkInspector v1.1.0 Upgrades")
+struct NetworkInspectorUpgradeTests {
+
+    @Test("Generates shell-safe cURL command with headers, body, and escaped single quotes")
+    func curlCommandGeneration() {
+        let log = NetworkLog(
+            method: "POST",
+            url: "https://api.example.com/v1/notes",
+            statusCode: 201,
+            requestHeaders: [
+                "Authorization": "Bearer secret",
+                "Content-Type": "application/json"
+            ],
+            requestBody: #"{"note":"Kavindu's release"}"#
+        )
+        let curl = log.curlCommand
+        #expect(curl.contains("curl -X 'POST'"))
+        #expect(curl.contains("-H 'Authorization: Bearer secret'"))
+        #expect(curl.contains("-H 'Content-Type: application/json'"))
+        #expect(curl.contains(#"--data-raw '{"note":"Kavindu'\''s release"}'"#))
+        #expect(curl.contains("'https://api.example.com/v1/notes'"))
+
+        let redacted = log.redactedCurlCommand
+        #expect(redacted.contains("-H 'Authorization: <REDACTED>'"))
+        #expect(!redacted.contains("Bearer secret"))
+        #expect(redacted.contains("-H 'Content-Type: application/json'"))
+    }
+
+    @Test("Pretty-prints valid JSON bodies and preserves non-JSON text")
+    func prettyPrintJSONBodies() {
+        let jsonLog = NetworkLog(
+            method: "POST",
+            url: "https://api.example.com",
+            requestBody: #"{"b":2,"a":1}"#,
+            responseBody: "Plain text gateway error"
+        )
+        #expect(jsonLog.prettyPrintedRequestBody?.contains("\n") == true)
+        #expect(jsonLog.prettyPrintedRequestBody?.contains("\"a\" : 1") == true)
+        #expect(jsonLog.prettyPrintedResponseBody == "Plain text gateway error")
+    }
+
+    @Test("NetworkStatusFilter categorizes 2xx, 3xx, 4xx/5xx, and transport errors accurately")
+    func statusFilterMatching() {
+        let ok = NetworkLog(method: "GET", url: "https://a.com", statusCode: 204)
+        let redir = NetworkLog(method: "GET", url: "https://a.com", statusCode: 302)
+        let serverErr = NetworkLog(method: "GET", url: "https://a.com", statusCode: 502)
+        let transportErr = NetworkLog(method: "GET", url: "https://a.com", statusCode: nil, error: "Offline")
+
+        #expect(NetworkStatusFilter.success.matches(ok))
+        #expect(!NetworkStatusFilter.success.matches(redir))
+        #expect(NetworkStatusFilter.redirect.matches(redir))
+        #expect(NetworkStatusFilter.failure.matches(serverErr))
+        #expect(NetworkStatusFilter.failure.matches(transportErr))
+        #expect(NetworkStatusFilter.all.matches(transportErr))
+    }
+
+    @Test("NetworkMonitor.inject registers InspectorURLProtocol idempotently in custom URLSessionConfiguration")
+    func injectIntoCustomConfiguration() {
+        let config = URLSessionConfiguration.ephemeral
+        NetworkMonitor.inject(into: config)
+        let countAfterFirst = config.protocolClasses?.filter { $0 == InspectorURLProtocol.self }.count ?? 0
+        NetworkMonitor.inject(into: config)
+        let countAfterSecond = config.protocolClasses?.filter { $0 == InspectorURLProtocol.self }.count ?? 0
+
+        #expect(countAfterFirst == 1)
+        #expect(countAfterSecond == 1)
+    }
+
+    @Test("InspectorURLProtocol reads full >1MB InputStream without truncating forwarded upload, while bounding logged preview")
+    func readStreamedHTTPBody() {
+        let payload = String(repeating: "A", count: 1_200_000)
+        let stream = InputStream(data: Data(payload.utf8))
+        let data = InspectorURLProtocol.readAllData(from: stream)
+        #expect(data?.count == 1_200_000)
+
+        let preview = data.flatMap { InspectorURLProtocol.loggedBodyPreview(from: $0, totalBytes: $0.count, maxBytes: 1_048_576) }
+        #expect(preview?.contains("... [truncated ") == true)
+    }
+
+    @Test("InspectorURLProtocol bounds response preview buffer in RAM while tracking total downloaded bytes")
+    func responsePreviewBufferBoundedInMemory() {
+        var buffer = Data()
+        var total = 0
+        let chunk = Data(repeating: 0x41, count: 600_000) // "A" * 600KB
+
+        InspectorURLProtocol.appendResponsePreview(chunk: chunk, into: &buffer, totalBytes: &total, maxBytes: 1_048_576)
+        InspectorURLProtocol.appendResponsePreview(chunk: chunk, into: &buffer, totalBytes: &total, maxBytes: 1_048_576)
+        InspectorURLProtocol.appendResponsePreview(chunk: chunk, into: &buffer, totalBytes: &total, maxBytes: 1_048_576)
+
+        #expect(buffer.count == 1_048_576)
+        #expect(total == 1_800_000)
+
+        let preview = InspectorURLProtocol.loggedBodyPreview(from: buffer, totalBytes: total, maxBytes: 1_048_576)
+        #expect(preview?.contains("... [truncated 751424 bytes]") == true)
+    }
+}
+
+@Suite("Presentation & Diagnostic Payload End-to-End", .serialized)
+struct PresentationAndDiagnosticsTests {
+
+    @Test("KDInspector.present() and dismiss() toggle shared presentation controller state")
+    @MainActor
+    func presentationLifecycle() {
+        KDInspector.dismiss()
+        #expect(KDInspector.isPresented == false)
+
+        KDInspector.present()
+        #expect(KDInspector.isPresented == true)
+
+        KDInspector.dismiss()
+        #expect(KDInspector.isPresented == false)
+    }
+
+    @Test("AIDiagnosticService packages network logs with redacted query tokens, console warnings/errors, and opt-in UserDefaults only")
+    func diagnosticPayloadEndToEnd() async throws {
+        let suiteName = "KDInspectorDiag.\(UUID().uuidString)"
+        let customDefaults = UserDefaults(suiteName: suiteName)!
+        customDefaults.set("pro_tier", forKey: "kd_subscription_plan")
+        customDefaults.set("secret_session_token", forKey: "userAuthToken")
+
+        let sampleNetworkLogs = [
+            NetworkLog(
+                method: "GET",
+                url: "https://api.kd.app/profile?token=supersecret&page=2",
+                statusCode: 500,
+                responseTime: 0.32,
+                error: "Internal Server Error"
+            )
+        ]
+        let sampleConsoleEntries = [
+            ConsoleLogEntry(level: .error, category: "Profile", message: "Failed decoding UserProfile"),
+            ConsoleLogEntry(level: .debug, category: "Noise", message: "Ignored debug trace")
+        ]
+
+        let jsonString = await AIDiagnosticService.shared.packageDiagnosticPayload(
+            networkLogs: sampleNetworkLogs,
+            consoleEntries: sampleConsoleEntries,
+            defaults: customDefaults
+        )
+        let jsonData = try #require(jsonString.data(using: .utf8))
+        let object = try #require(try JSONSerialization.jsonObject(with: jsonData) as? [String: Any])
+
+        let net = try #require(object["RecentNetworkRequests"] as? [[String: String]])
+        #expect(net.first?["URL"] == "https://api.kd.app/profile?token=REDACTED&page=2")
+        #expect(net.first?["Status"] == "500")
+
+        let console = try #require(object["ConsoleWarningsAndErrors"] as? [[String: String]])
+        #expect(console.count == 1)
+        #expect(console.first?["Message"] == "Failed decoding UserProfile")
+
+        let defaultsDict = try #require(object["UserDefaultsState"] as? [String: String])
+        #expect(defaultsDict["kd_subscription_plan"] == "pro_tier")
+        #expect(defaultsDict["userAuthToken"] == nil)
     }
 }
 

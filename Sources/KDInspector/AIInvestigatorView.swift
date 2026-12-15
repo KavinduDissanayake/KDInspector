@@ -8,19 +8,19 @@ public struct AIInvestigatorView: View {
     @State private var reportText: String = ""
     @State private var isLoading = false
     @State private var errorMessage: String?
-    
+
     private var isAppleIntelligenceAvailable: Bool {
         #if canImport(FoundationModels)
-        if #available(iOS 19.0, macOS 26.0, *) {
+        if #available(iOS 26.0, macOS 26.0, *) {
             return SystemLanguageModel.default.isAvailable
         }
         #endif
         return false
     }
-    
+
     private var appleIntelligenceStatusDescription: String {
         #if canImport(FoundationModels)
-        if #available(iOS 19.0, macOS 26.0, *) {
+        if #available(iOS 26.0, macOS 26.0, *) {
             switch SystemLanguageModel.default.availability {
             case .available:
                 return "Apple Intelligence is ready to investigate your session."
@@ -40,9 +40,9 @@ public struct AIInvestigatorView: View {
         #endif
         return "Apple Intelligence is not supported on this platform/OS version."
     }
-    
+
     public init() {}
-    
+
     public var body: some View {
         NavigationStack {
             List {
@@ -50,7 +50,7 @@ public struct AIInvestigatorView: View {
                     statusSection
                 } else {
                     investigationTriggerSection
-                    
+
                     if isLoading {
                         loadingSection
                     } else if let error = errorMessage {
@@ -66,38 +66,38 @@ public struct AIInvestigatorView: View {
             #endif
         }
     }
-    
+
     // MARK: - Sections
-    
+
     private var statusSection: some View {
         Section("Apple Intelligence Status") {
             VStack(alignment: .leading, spacing: 12) {
                 Label("Apple Intelligence Required", systemImage: "cpu")
                     .font(.headline)
                     .foregroundColor(.indigo)
-                
+
                 Text(appleIntelligenceStatusDescription)
                     .font(.subheadline)
                     .foregroundColor(.secondary)
-                
-                Text("This debugger uses on-device LLMs to analyze logs and user defaults directly. No external servers or API keys are used.")
+
+                Text("This debugger uses on-device LLMs to analyze network logs, console errors, and UserDefaults directly. No external servers or API keys are used.")
                     .font(.caption)
                     .foregroundColor(.secondary)
             }
             .padding(.vertical, 4)
         }
     }
-    
+
     private var investigationTriggerSection: some View {
         Section {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Analyze Active Session")
                     .font(.headline)
-                
-                Text("Generates an actionable summary by analyzing your captured network payloads, system specifications, and UserDefaults values locally on this device.")
+
+                Text("Generates an actionable summary by analyzing captured network payloads, console warnings/errors, system specs, and UserDefaults locally on this device.")
                     .font(.caption)
                     .foregroundColor(.secondary)
-                
+
                 Button {
                     runInvestigation()
                 } label: {
@@ -117,7 +117,7 @@ public struct AIInvestigatorView: View {
             .padding(.vertical, 4)
         }
     }
-    
+
     private var loadingSection: some View {
         Section {
             HStack(spacing: 16) {
@@ -130,7 +130,7 @@ public struct AIInvestigatorView: View {
             .padding(.vertical, 12)
         }
     }
-    
+
     private func errorSection(_ error: String) -> some View {
         Section("Investigation Error") {
             HStack(alignment: .top, spacing: 10) {
@@ -143,7 +143,7 @@ public struct AIInvestigatorView: View {
             .padding(.vertical, 4)
         }
     }
-    
+
     private var reportSection: some View {
         Section("AI Diagnostic Report") {
             VStack(alignment: .leading, spacing: 12) {
@@ -160,10 +160,9 @@ public struct AIInvestigatorView: View {
                         .foregroundColor(.indigo)
                 }
                 .alignmentGuide(.leading) { _ in 0 }
-                
+
                 Divider()
-                
-                // Native Markdown Rendering
+
                 if let attrString = try? AttributedString(markdown: reportText) {
                     Text(attrString)
                         .font(.subheadline)
@@ -175,14 +174,12 @@ public struct AIInvestigatorView: View {
             .padding(.vertical, 8)
         }
     }
-    
-    // MARK: - Helpers
-    
+
     private func runInvestigation() {
         isLoading = true
         errorMessage = nil
         reportText = ""
-        
+
         Task {
             do {
                 let report = try await AIDiagnosticService.shared.generateDiagnosticReport()
