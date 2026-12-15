@@ -55,4 +55,50 @@ public struct NetworkLog: Identifiable, Sendable {
         guard let t = responseTime else { return "-" }
         return t < 1 ? "\(Int(t * 1000))ms" : String(format: "%.2fs", t)
     }
+
+    /// Generates a shell-safe cURL command reproducing this request.
+    public var curlCommand: String {
+        let methodToken = method.isEmpty ? "GET" : method.uppercased()
+        var parts: [String] = ["curl -X \(shellEscape(methodToken))"]
+
+        for key in requestHeaders.keys.sorted() {
+            if let value = requestHeaders[key] {
+                parts.append("-H \(shellEscape("\(key): \(value)"))")
+            }
+        }
+
+        if let body = requestBody, !body.isEmpty {
+            parts.append("--data-raw \(shellEscape(body))")
+        }
+
+        parts.append(shellEscape(url))
+        return parts.joined(separator: " \\\n  ")
+    }
+
+    /// Returns pretty-printed JSON if `requestBody` is valid JSON, or the original string otherwise.
+    public var prettyPrintedRequestBody: String? {
+        Self.prettyPrintIfJSON(requestBody)
+    }
+
+    /// Returns pretty-printed JSON if `responseBody` is valid JSON, or the original string otherwise.
+    public var prettyPrintedResponseBody: String? {
+        Self.prettyPrintIfJSON(responseBody)
+    }
+
+    private func shellEscape(_ raw: String) -> String {
+        let escaped = raw.replacingOccurrences(of: "'", with: "'\\''")
+        return "'\(escaped)'"
+    }
+
+    private static func prettyPrintIfJSON(_ raw: String?) -> String? {
+        guard let raw else { return nil }
+        guard let data = raw.data(using: .utf8),
+              let jsonObject = try? JSONSerialization.jsonObject(with: data, options: []),
+              JSONSerialization.isValidJSONObject(jsonObject),
+              let prettyData = try? JSONSerialization.data(withJSONObject: jsonObject, options: [.prettyPrinted, .sortedKeys]),
+              let prettyString = String(data: prettyData, encoding: .utf8) else {
+            return raw
+        }
+        return prettyString
+    }
 }

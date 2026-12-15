@@ -2,20 +2,46 @@
 import SwiftUI
 import SharedUI
 
-/// Main view for the Network Inspector — shows a searchable list of captured network logs.
+public enum NetworkStatusFilter: String, CaseIterable, Sendable {
+    case all = "All"
+    case success = "2xx"
+    case redirect = "3xx"
+    case failure = "4xx/5xx"
+
+    public func matches(_ log: NetworkLog) -> Bool {
+        switch self {
+        case .all:
+            return true
+        case .success:
+            guard let code = log.statusCode else { return false }
+            return (200..<300).contains(code)
+        case .redirect:
+            guard let code = log.statusCode else { return false }
+            return (300..<400).contains(code)
+        case .failure:
+            if log.error != nil { return true }
+            guard let code = log.statusCode else { return false }
+            return code >= 400
+        }
+    }
+}
+
+/// Main view for the Network Inspector — shows a searchable, filterable list of captured network logs.
 public struct NetworkInspectorView: View {
     @ObservedObject private var monitor = NetworkMonitor.shared
     @State private var searchText = ""
+    @State private var statusFilter: NetworkStatusFilter = .all
     @State private var selectedLog: NetworkLog?
 
     public init() {}
 
     private var filtered: [NetworkLog] {
-        guard !searchText.isEmpty else { return monitor.logs }
-        return monitor.logs.filter {
-            $0.url.localizedCaseInsensitiveContains(searchText) ||
-            $0.method.localizedCaseInsensitiveContains(searchText) ||
-            (($0.statusCode.map { "\($0)" }) ?? "").contains(searchText)
+        monitor.logs.filter { log in
+            guard statusFilter.matches(log) else { return false }
+            guard !searchText.isEmpty else { return true }
+            return log.url.localizedCaseInsensitiveContains(searchText) ||
+                log.method.localizedCaseInsensitiveContains(searchText) ||
+                ((log.statusCode.map { "\($0)" }) ?? "").contains(searchText)
         }
     }
 
@@ -23,13 +49,17 @@ public struct NetworkInspectorView: View {
         NavigationStack {
             VStack(spacing: 0) {
                 SearchBarView(text: $searchText)
+                    .padding(.top, 8)
+
+                filterBar
+                    .padding(.horizontal, 16)
                     .padding(.vertical, 8)
 
                 if filtered.isEmpty {
                     EmptyStateView(
                         icon: "network",
                         title: "No Requests Captured",
-                        message: "Call NetworkMonitor.shared.startMonitoring() to begin capturing URLSession traffic."
+                        message: "Call NetworkMonitor.shared.startMonitoring() or NetworkMonitor.inject(into:) to capture URLSession traffic."
                     )
                 } else {
                     List(filtered) { log in
@@ -50,6 +80,27 @@ public struct NetworkInspectorView: View {
             }
             .sheet(item: $selectedLog) { log in
                 NetworkLogDetailView(log: log)
+            }
+        }
+    }
+
+    private var filterBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(NetworkStatusFilter.allCases, id: \.self) { filter in
+                    Button {
+                        statusFilter = filter
+                    } label: {
+                        Text(filter.rawValue)
+                            .font(.caption.bold())
+                            .foregroundColor(statusFilter == filter ? .white : .primary)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(statusFilter == filter ? Color.accentColor : Color.secondary.opacity(0.15))
+                            .cornerRadius(12)
+                    }
+                    .buttonStyle(.plain)
+                }
             }
         }
     }
@@ -108,15 +159,31 @@ private struct NetworkLogRow: View {
 private struct NetworkLogDetailView: View {
     let log: NetworkLog
     @Environment(\.dismiss) private var dismiss
+    @State private var copiedCurl = false
 
     var body: some View {
         NavigationStack {
             List {
+                Section("Export") {
+                    Button {
+                        copyToClipboard(log.curlCommand)
+                        copiedCurl = true
+                    } label: {
+                        Label(
+                            copiedCurl ? "Copied cURL to Clipboard" : "Copy as cURL",
+                            systemImage: copiedCurl ? "checkmark.circle.fill" : "terminal"
+                        )
+                    }
+                }
+
                 Section("Request") {
                     InspectorRow(label: "Method", value: log.method)
                     InspectorRow(label: "URL",    value: log.url)
-                    if let body = log.requestBody {
-                        InspectorRow(label: "Body", value: body)
+                    if let body = log.prettyPrintedRequestBody {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Body").font(.caption).foregroundColor(.secondary)
+                            Text(body).font(.caption.monospaced()).textSelection(.enabled)
+                        }
                     }
                 }
                 if !log.requestHeaders.isEmpty {
@@ -129,8 +196,11 @@ private struct NetworkLogDetailView: View {
                 Section("Response") {
                     InspectorRow(label: "Status", value: log.statusCode.map { "\($0)" } ?? "-")
                     InspectorRow(label: "Time",   value: log.formattedResponseTime)
-                    if let body = log.responseBody {
-                        InspectorRow(label: "Body", value: body)
+                    if let body = log.prettyPrintedResponseBody {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Body").font(.caption).foregroundColor(.secondary)
+                            Text(body).font(.caption.monospaced()).textSelection(.enabled)
+                        }
                     }
                     if let err = log.error {
                         InspectorRow(label: "Error", value: err, valueColor: .red)
@@ -152,5 +222,14 @@ private struct NetworkLogDetailView: View {
                 }
             }
         }
+    }
+
+    private func copyToClipboard(_ text: String) {
+        #if os(iOS)
+        UIPasteboard.general.string = text
+        #elseif os(macOS)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        #endif
     }
 }

@@ -5,17 +5,7 @@ import SwiftUI
 
 public extension View {
     /// Adds a draggable floating button (FLEX-style) that opens the full `KDInspectorView`
-    /// dashboard on tap. Apply this once, near the root of your view hierarchy:
-    ///
-    /// ```swift
-    /// WindowGroup {
-    ///     ContentView()
-    ///         .kdInspectorOverlay()
-    /// }
-    /// ```
-    ///
-    /// The button remembers where it was last dragged to (persisted via `UserDefaults`)
-    /// and stays within the bounds of the view it's attached to.
+    /// dashboard on tap or when `KDInspector.present()` is called.
     func kdInspectorOverlay(isEnabled: Bool = true) -> some View {
         modifier(KDInspectorOverlayModifier(isEnabled: isEnabled))
     }
@@ -25,7 +15,7 @@ public extension View {
 
 public struct KDInspectorOverlayModifier: ViewModifier {
     private let isEnabled: Bool
-    @State private var isPresented = false
+    @ObservedObject private var controller = KDInspectorPresentationController.shared
 
     public init(isEnabled: Bool = true) {
         self.isEnabled = isEnabled
@@ -36,11 +26,16 @@ public struct KDInspectorOverlayModifier: ViewModifier {
             .overlay {
                 if isEnabled {
                     FloatingInspectorButton {
-                        isPresented = true
+                        controller.isPresented = true
                     }
                 }
             }
-            .sheet(isPresented: $isPresented) {
+            .sheet(
+                isPresented: Binding(
+                    get: { isEnabled && controller.isPresented },
+                    set: { controller.isPresented = $0 }
+                )
+            ) {
                 KDInspectorView()
             }
     }
@@ -91,6 +86,7 @@ public struct FloatingInspectorButton: View {
                         }
                 )
                 .onTapGesture(perform: action)
+                .accessibilityLabel("Open KDInspector")
         }
         .allowsHitTesting(true)
     }
