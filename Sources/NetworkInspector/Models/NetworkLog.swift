@@ -15,6 +15,16 @@ public struct NetworkLog: Identifiable, Sendable {
     public let timestamp: Date
     public var error: String?
 
+    private static let sensitiveHeaderNames: Set<String> = [
+        "authorization",
+        "proxy-authorization",
+        "cookie",
+        "set-cookie",
+        "x-api-key",
+        "api-key",
+        "x-auth-token"
+    ]
+
     public init(
         id: UUID = UUID(),
         method: String,
@@ -56,14 +66,28 @@ public struct NetworkLog: Identifiable, Sendable {
         return t < 1 ? "\(Int(t * 1000))ms" : String(format: "%.2fs", t)
     }
 
-    /// Generates a shell-safe cURL command reproducing this request.
+    /// Generates a shell-safe cURL command reproducing this request with sensitive headers redacted by default.
+    public var redactedCurlCommand: String {
+        curlCommand(redactSensitiveHeaders: true)
+    }
+
+    /// Generates a raw shell-safe cURL command reproducing this request (including auth/cookie headers).
     public var curlCommand: String {
+        curlCommand(redactSensitiveHeaders: false)
+    }
+
+    /// Generates a shell-safe cURL command reproducing this request.
+    /// - Parameter redactSensitiveHeaders: When `true`, replaces Authorization, Cookie, and API key header values with `<REDACTED>`.
+    public func curlCommand(redactSensitiveHeaders: Bool) -> String {
         let methodToken = method.isEmpty ? "GET" : method.uppercased()
         var parts: [String] = ["curl -X \(shellEscape(methodToken))"]
 
         for key in requestHeaders.keys.sorted() {
             if let value = requestHeaders[key] {
-                parts.append("-H \(shellEscape("\(key): \(value)"))")
+                let effectiveValue = (redactSensitiveHeaders && Self.sensitiveHeaderNames.contains(key.lowercased()))
+                    ? "<REDACTED>"
+                    : value
+                parts.append("-H \(shellEscape("\(key): \(effectiveValue)"))")
             }
         }
 

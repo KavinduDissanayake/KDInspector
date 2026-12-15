@@ -66,17 +66,49 @@ public final class ConsoleLogStore: ObservableObject {
             .joined(separator: "\n")
     }
 
-    /// Imports recent current-process entries from Apple's Unified Logging (`OSLogStore`) when available.
+    /// Asynchronously reads recent current-process entries from Apple's Unified Logging (`OSLogStore`)
+    /// off the main thread so the UI never blocks, then merges them into `entries`.
+    @discardableResult
+    public func importRecentSystemLogsAsync(since secondsAgo: TimeInterval = 300, limit: Int = 200) async -> Int {
+        let imported = await Task.detached(priority: .userInitiated) {
+            Self.readSystemLogEntries(since: secondsAgo, limit: limit)
+        }.value
+
+        return mergeImportedEntries(imported)
+    }
+
+    /// Synchronous convenience wrapper kept for backward compatibility; prefer `importRecentSystemLogsAsync` from UI code.
     @discardableResult
     public func importRecentSystemLogs(since secondsAgo: TimeInterval = 300, limit: Int = 200) -> Int {
+        let imported = Self.readSystemLogEntries(since: secondsAgo, limit: limit)
+        return mergeImportedEntries(imported)
+    }
+
+    private func mergeImportedEntries(_ imported: [ConsoleLogEntry]) -> Int {
+        guard !imported.isEmpty else { return 0 }
+        let existingSignatures = Set(entries.map { "\($0.timestamp.timeIntervalSince1970)-\($0.message)" })
+        let fresh = imported.filter {
+            !existingSignatures.contains("\($0.timestamp.timeIntervalSince1970)-\($0.message)")
+        }
+        for item in fresh {
+            entries.append(item)
+        }
+        entries.sort { $0.timestamp > $1.timestamp }
+        if entries.count > maxEntries {
+            entries = Array(entries.prefix(maxEntries))
+        }
+        return fresh.count
+    }
+
+    nonisolated private static func readSystemLogEntries(since secondsAgo: TimeInterval, limit: Int) -> [ConsoleLogEntry] {
         #if canImport(OSLog)
         if #available(iOS 15.0, macOS 12.0, *) {
             guard let store = try? OSLogStore(scope: .currentProcessIdentifier) else {
-                return 0
+                return []
             }
             let position = store.position(date: Date().addingTimeInterval(-abs(secondsAgo)))
             guard let rawEntries = try? store.getEntries(at: position) else {
-                return 0
+                return []
             }
 
             var imported: [ConsoleLogEntry] = []
@@ -101,21 +133,9 @@ public final class ConsoleLogStore: ObservableObject {
                 )
                 if imported.count >= limit { break }
             }
-
-            let existingSignatures = Set(entries.map { "\($0.timestamp.timeIntervalSince1970)-\($0.message)" })
-            let fresh = imported.filter {
-                !existingSignatures.contains("\($0.timestamp.timeIntervalSince1970)-\($0.message)")
-            }
-            for item in fresh {
-                entries.append(item)
-            }
-            entries.sort { $0.timestamp > $1.timestamp }
-            if entries.count > maxEntries {
-                entries = Array(entries.prefix(maxEntries))
-            }
-            return fresh.count
+            return imported
         }
         #endif
-        return 0
+        return []
     }
 }

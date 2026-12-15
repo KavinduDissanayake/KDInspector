@@ -87,11 +87,25 @@ public actor AIDiagnosticService {
         #endif
     }
 
-    /// Packages local debugging states (system info, network calls, console warnings/errors, app UserDefaults) into JSON.
+    /// Opt-in key prefixes included in diagnostic UserDefaults snapshots (prevents leaking arbitrary app secrets).
+    public var allowedUserDefaultsPrefixes: [String] = ["kd_"]
+
+    /// Updates the opt-in key prefixes included in diagnostic UserDefaults snapshots.
+    public func setAllowedUserDefaultsPrefixes(_ prefixes: [String]) {
+        self.allowedUserDefaultsPrefixes = prefixes
+    }
+
+    private static let sensitiveQueryParamNames: Set<String> = [
+        "token", "access_token", "refresh_token", "id_token", "auth",
+        "key", "api_key", "apikey", "secret", "password", "passwd", "sig", "signature"
+    ]
+
+    /// Packages local debugging states (system info, network calls, console warnings/errors, opt-in UserDefaults) into JSON.
     func packageDiagnosticPayload(
         networkLogs overrideNetworkLogs: [NetworkLog]? = nil,
         consoleEntries overrideConsoleEntries: [ConsoleLogEntry]? = nil,
-        defaults: UserDefaults = .standard
+        defaults: UserDefaults = .standard,
+        allowedPrefixes: [String]? = nil
     ) async -> String {
         #if os(macOS)
         let osName = "macOS"
@@ -115,7 +129,7 @@ public actor AIDiagnosticService {
         let networkLogs = sourceLogs.prefix(10).map { log -> [String: String] in
             var logMap = [
                 "Method": log.method,
-                "URL": log.url,
+                "URL": Self.sanitizedURL(log.url),
                 "Status": log.statusCode.map { "\($0)" } ?? "Unknown",
                 "Duration": log.formattedResponseTime
             ]
@@ -142,15 +156,17 @@ public actor AIDiagnosticService {
                 ]
             }
 
-        let systemPrefixes = ["NS", "Apple", "AK", "PK", "WebKit", "com.apple.", "AddingEmojiKeybordHandled"]
+        let effectivePrefixes = allowedPrefixes ?? allowedUserDefaultsPrefixes
         let defaultsRepresentation = defaults.dictionaryRepresentation()
-        let appKeys = defaultsRepresentation.keys
-            .filter { key in !systemPrefixes.contains(where: { key.hasPrefix($0) }) }
+        let allowedKeys = defaultsRepresentation.keys
+            .filter { key in
+                effectivePrefixes.contains(where: { !($0.isEmpty) && key.hasPrefix($0) })
+            }
             .sorted()
             .prefix(25)
 
         var userDefaultsSlice: [String: String] = [:]
-        for key in appKeys {
+        for key in allowedKeys {
             if let val = defaultsRepresentation[key] {
                 userDefaultsSlice[key] = String("\(val)".prefix(200))
             }
@@ -169,5 +185,20 @@ public actor AIDiagnosticService {
         }
 
         return "Failed to serialize diagnostics payload."
+    }
+
+    static func sanitizedURL(_ rawURL: String) -> String {
+        guard var components = URLComponents(string: rawURL),
+              let queryItems = components.queryItems,
+              !queryItems.isEmpty else {
+            return rawURL
+        }
+        components.queryItems = queryItems.map { item in
+            if sensitiveQueryParamNames.contains(item.name.lowercased()) {
+                return URLQueryItem(name: item.name, value: "REDACTED")
+            }
+            return item
+        }
+        return components.string ?? rawURL
     }
 }

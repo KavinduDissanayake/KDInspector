@@ -15,6 +15,7 @@ public extension View {
 
 public struct KDInspectorOverlayModifier: ViewModifier {
     private let isEnabled: Bool
+    @State private var isLocallyPresented = false
     @ObservedObject private var controller = KDInspectorPresentationController.shared
 
     public init(isEnabled: Bool = true) {
@@ -26,14 +27,24 @@ public struct KDInspectorOverlayModifier: ViewModifier {
             .overlay {
                 if isEnabled {
                     FloatingInspectorButton {
-                        controller.isPresented = true
+                        isLocallyPresented = true
                     }
+                }
+            }
+            .onChange(of: controller.isPresented) { newValue in
+                if isEnabled {
+                    isLocallyPresented = newValue
                 }
             }
             .sheet(
                 isPresented: Binding(
-                    get: { isEnabled && controller.isPresented },
-                    set: { controller.isPresented = $0 }
+                    get: { isEnabled && isLocallyPresented },
+                    set: { newValue in
+                        isLocallyPresented = newValue
+                        if !newValue && controller.isPresented {
+                            controller.isPresented = false
+                        }
+                    }
                 )
             ) {
                 KDInspectorView()

@@ -859,7 +859,7 @@ struct SharedUITests {
 
 // MARK: - NetworkMonitor Tests
 
-@Suite("NetworkMonitor")
+@Suite("NetworkMonitor", .serialized)
 @MainActor
 struct NetworkMonitorTests {
 
@@ -993,7 +993,7 @@ struct FilesystemInspectorViewTests {
     }
 }
 
-@Suite("NetworkInspectorView")
+@Suite("NetworkInspectorView", .serialized)
 @MainActor
 struct NetworkInspectorViewTests {
 
@@ -1172,10 +1172,10 @@ struct ConsoleInspectorTests {
         #expect(store.entries.isEmpty)
     }
 
-    @Test("importRecentSystemLogs executes safely without crashing")
-    func importOSLogsSafe() {
+    @Test("importRecentSystemLogsAsync executes off main thread without crashing")
+    func importOSLogsSafe() async {
         let store = ConsoleLogStore(maxEntries: 20)
-        let count = store.importRecentSystemLogs(since: 5, limit: 10)
+        let count = await store.importRecentSystemLogsAsync(since: 5, limit: 10)
         #expect(count >= 0)
     }
 
@@ -1212,6 +1212,11 @@ struct NetworkInspectorUpgradeTests {
         #expect(curl.contains("-H 'Content-Type: application/json'"))
         #expect(curl.contains(#"--data-raw '{"note":"Kavindu'\''s release"}'"#))
         #expect(curl.contains("'https://api.example.com/v1/notes'"))
+
+        let redacted = log.redactedCurlCommand
+        #expect(redacted.contains("-H 'Authorization: <REDACTED>'"))
+        #expect(!redacted.contains("Bearer secret"))
+        #expect(redacted.contains("-H 'Content-Type: application/json'"))
     }
 
     @Test("Pretty-prints valid JSON bodies and preserves non-JSON text")
@@ -1254,17 +1259,19 @@ struct NetworkInspectorUpgradeTests {
         #expect(countAfterSecond == 1)
     }
 
-    @Test("InspectorURLProtocol reads full payload from InputStream for streamed HTTP uploads")
+    @Test("InspectorURLProtocol reads full >1MB InputStream without truncating forwarded upload, while bounding logged preview")
     func readStreamedHTTPBody() {
-        let payload = #"{"upload":"streamed-json","size":42}"#
+        let payload = String(repeating: "A", count: 1_200_000)
         let stream = InputStream(data: Data(payload.utf8))
-        let data = InspectorURLProtocol.readData(from: stream)
-        let decoded = data.flatMap { String(data: $0, encoding: .utf8) }
-        #expect(decoded == payload)
+        let data = InspectorURLProtocol.readAllData(from: stream)
+        #expect(data?.count == 1_200_000)
+
+        let preview = data.flatMap { InspectorURLProtocol.loggedBodyPreview(from: $0, maxBytes: 1_048_576) }
+        #expect(preview?.contains("... [truncated ") == true)
     }
 }
 
-@Suite("Presentation & Diagnostic Payload End-to-End")
+@Suite("Presentation & Diagnostic Payload End-to-End", .serialized)
 struct PresentationAndDiagnosticsTests {
 
     @Test("KDInspector.present() and dismiss() toggle shared presentation controller state")
@@ -1280,15 +1287,21 @@ struct PresentationAndDiagnosticsTests {
         #expect(KDInspector.isPresented == false)
     }
 
-    @Test("AIDiagnosticService packages network logs, console warnings/errors, and app UserDefaults into valid JSON")
+    @Test("AIDiagnosticService packages network logs with redacted query tokens, console warnings/errors, and opt-in UserDefaults only")
     func diagnosticPayloadEndToEnd() async throws {
         let suiteName = "KDInspectorDiag.\(UUID().uuidString)"
         let customDefaults = UserDefaults(suiteName: suiteName)!
-        customDefaults.set("pro_tier", forKey: "subscriptionPlan")
-        customDefaults.set("ignored", forKey: "AppleLanguagesTest")
+        customDefaults.set("pro_tier", forKey: "kd_subscription_plan")
+        customDefaults.set("secret_session_token", forKey: "userAuthToken")
 
         let sampleNetworkLogs = [
-            NetworkLog(method: "GET", url: "https://api.kd.app/profile", statusCode: 500, responseTime: 0.32, error: "Internal Server Error")
+            NetworkLog(
+                method: "GET",
+                url: "https://api.kd.app/profile?token=supersecret&page=2",
+                statusCode: 500,
+                responseTime: 0.32,
+                error: "Internal Server Error"
+            )
         ]
         let sampleConsoleEntries = [
             ConsoleLogEntry(level: .error, category: "Profile", message: "Failed decoding UserProfile"),
@@ -1304,7 +1317,7 @@ struct PresentationAndDiagnosticsTests {
         let object = try #require(try JSONSerialization.jsonObject(with: jsonData) as? [String: Any])
 
         let net = try #require(object["RecentNetworkRequests"] as? [[String: String]])
-        #expect(net.first?["URL"] == "https://api.kd.app/profile")
+        #expect(net.first?["URL"] == "https://api.kd.app/profile?token=REDACTED&page=2")
         #expect(net.first?["Status"] == "500")
 
         let console = try #require(object["ConsoleWarningsAndErrors"] as? [[String: String]])
@@ -1312,8 +1325,8 @@ struct PresentationAndDiagnosticsTests {
         #expect(console.first?["Message"] == "Failed decoding UserProfile")
 
         let defaultsDict = try #require(object["UserDefaultsState"] as? [String: String])
-        #expect(defaultsDict["subscriptionPlan"] == "pro_tier")
-        #expect(defaultsDict["AppleLanguagesTest"] == nil)
+        #expect(defaultsDict["kd_subscription_plan"] == "pro_tier")
+        #expect(defaultsDict["userAuthToken"] == nil)
     }
 }
 

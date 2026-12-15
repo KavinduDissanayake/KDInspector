@@ -166,13 +166,21 @@ private struct NetworkLogDetailView: View {
             List {
                 Section("Export") {
                     Button {
-                        copyToClipboard(log.curlCommand)
+                        copyToClipboard(log.redactedCurlCommand)
                         copiedCurl = true
                     } label: {
                         Label(
-                            copiedCurl ? "Copied cURL to Clipboard" : "Copy as cURL",
+                            copiedCurl ? "Copied Redacted cURL" : "Copy as cURL (Redacted)",
                             systemImage: copiedCurl ? "checkmark.circle.fill" : "terminal"
                         )
+                    }
+
+                    Button {
+                        copyToClipboard(log.curlCommand)
+                        copiedCurl = true
+                    } label: {
+                        Label("Copy as cURL (Raw Headers)", systemImage: "doc.on.doc")
+                            .foregroundColor(.secondary)
                     }
                 }
 

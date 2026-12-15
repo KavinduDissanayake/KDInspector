@@ -7,6 +7,7 @@ public struct ConsoleInspectorView: View {
     @ObservedObject private var store: ConsoleLogStore
     @State private var searchText: String = ""
     @State private var selectedLevel: ConsoleLogLevel? = nil
+    @State private var isSyncingOSLog: Bool = false
 
     @MainActor
     public init() {
@@ -47,9 +48,14 @@ public struct ConsoleInspectorView: View {
             .navigationTitle("Console")
             .toolbar {
                 ToolbarItemGroup(placement: .automatic) {
-                    Button("Sync OSLog") {
-                        store.importRecentSystemLogs()
+                    Button(isSyncingOSLog ? "Syncing..." : "Sync OSLog") {
+                        isSyncingOSLog = true
+                        Task {
+                            await store.importRecentSystemLogsAsync()
+                            isSyncingOSLog = false
+                        }
                     }
+                    .disabled(isSyncingOSLog)
                     Button("Copy") {
                         copyToClipboard(store.exportTranscript(level: selectedLevel, query: searchText))
                     }

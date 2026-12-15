@@ -141,7 +141,6 @@ public struct KDInspectorView: View {
                 }
 
                 Section("Requirements") {
-                    InspectorRow(label: "Version", value: "1.1.0")
                     InspectorRow(label: "Swift",   value: "5.9+")
                     InspectorRow(label: "iOS",     value: "16.0+")
                     InspectorRow(label: "macOS",   value: "13.0+")

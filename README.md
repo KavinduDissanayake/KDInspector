@@ -10,8 +10,8 @@
 ## What's New in v1.1.0
 
 - 🖥 **New `ConsoleInspector` Module** — Live in-app log console with `OSLogStore` current-process sync, `ConsoleLogStore.shared.record(...)` ring-buffer capture, severity filters (`DEBUG`, `INFO`, `WARN`, `ERROR`), search, and one-tap transcript export.
-- 🌐 **Upgraded `NetworkInspector`** — Added **"Copy as cURL"** export, pretty-printed JSON request/response bodies, HTTP status filter chips (`2xx`, `3xx`, `4xx/5xx`), `httpBodyStream` capture for streamed uploads, `NetworkMonitor.inject(into:)` for custom `URLSessionConfiguration` / Alamofire instances, and forwarding-session leak cleanup.
-- 🤖 **Enhanced `AIInvestigator` & Programmatic `KDInspector.present()`** — Unified iOS 26 / macOS 26 Apple Intelligence availability, enriched diagnostic payloads with console warnings/errors and real app `UserDefaults` keys, wired `KDInspector.present()` / `KDInspector.dismiss()`, and bundled `PrivacyInfo.xcprivacy`.
+- 🌐 **Upgraded `NetworkInspector`** — Added **"Copy as cURL"** (redacted by default, plus raw option), pretty-printed JSON request/response bodies, HTTP status filter chips (`2xx`, `3xx`, `4xx/5xx`), untruncated `httpBodyStream` forwarding with bounded log previews, `NetworkMonitor.inject(into:)` for debug `URLSessionConfiguration` instances, and forwarding-session leak cleanup.
+- 🤖 **Enhanced `AIInvestigator` & Programmatic `KDInspector.present()`** — Unified iOS 26 / macOS 26 Apple Intelligence availability, enriched diagnostic payloads with console warnings/errors, redacted URL query tokens, and opt-in `UserDefaults` prefix allowlist (`kd_` by default), wired `KDInspector.present()` / `KDInspector.dismiss()`, and bundled `PrivacyInfo.xcprivacy`.
 
 ## Features
 
@@ -79,13 +79,15 @@ struct MyApp: App {
 }
 ```
 
-### Custom `URLSessionConfiguration` (e.g. Alamofire)
+### Custom `URLSessionConfiguration` (Debug Builds)
 
 ```swift
 let config = URLSessionConfiguration.default
 NetworkMonitor.inject(into: config)
 let session = URLSession(configuration: config)
 ```
+
+> **Note:** `InspectorURLProtocol` forwards intercepted requests using a default `URLSession`. Custom session delegates (such as SSL pinning or custom authentication challenges) on the original session are bypassed while intercepted — use `inject(into:)` in debug builds only.
 
 ## License
 
