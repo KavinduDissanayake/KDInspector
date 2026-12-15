@@ -1266,8 +1266,25 @@ struct NetworkInspectorUpgradeTests {
         let data = InspectorURLProtocol.readAllData(from: stream)
         #expect(data?.count == 1_200_000)
 
-        let preview = data.flatMap { InspectorURLProtocol.loggedBodyPreview(from: $0, maxBytes: 1_048_576) }
+        let preview = data.flatMap { InspectorURLProtocol.loggedBodyPreview(from: $0, totalBytes: $0.count, maxBytes: 1_048_576) }
         #expect(preview?.contains("... [truncated ") == true)
+    }
+
+    @Test("InspectorURLProtocol bounds response preview buffer in RAM while tracking total downloaded bytes")
+    func responsePreviewBufferBoundedInMemory() {
+        var buffer = Data()
+        var total = 0
+        let chunk = Data(repeating: 0x41, count: 600_000) // "A" * 600KB
+
+        InspectorURLProtocol.appendResponsePreview(chunk: chunk, into: &buffer, totalBytes: &total, maxBytes: 1_048_576)
+        InspectorURLProtocol.appendResponsePreview(chunk: chunk, into: &buffer, totalBytes: &total, maxBytes: 1_048_576)
+        InspectorURLProtocol.appendResponsePreview(chunk: chunk, into: &buffer, totalBytes: &total, maxBytes: 1_048_576)
+
+        #expect(buffer.count == 1_048_576)
+        #expect(total == 1_800_000)
+
+        let preview = InspectorURLProtocol.loggedBodyPreview(from: buffer, totalBytes: total, maxBytes: 1_048_576)
+        #expect(preview?.contains("... [truncated 751424 bytes]") == true)
     }
 }
 

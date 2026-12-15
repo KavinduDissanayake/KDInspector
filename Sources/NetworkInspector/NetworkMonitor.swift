@@ -52,15 +52,17 @@ public final class NetworkMonitor: ObservableObject {
 /// A `URLProtocol` subclass that intercepts `URLSession` traffic and records it into `NetworkMonitor.shared`.
 public final class InspectorURLProtocol: URLProtocol {
 
-    /// Maximum number of bytes converted into a logged UTF-8 preview string.
-    /// Forwarded network payloads are never truncated.
+    /// Maximum number of bytes retained in memory for logged request/response previews.
+    /// Forwarded uploads and downloads are never truncated.
     static let maxLoggedBodyBytes = 1_048_576
 
     private let stateLock = NSLock()
     private var startTime: Date?
     private var forwardingSession: URLSession?
+    private var forwardingDelegate: ForwardingSessionDelegate?
     private var dataTask: URLSessionDataTask?
-    private var responseData = Data()
+    private var responsePreviewData = Data()
+    private var totalResponseBytes: Int = 0
     private var capturedResponse: URLResponse?
     private var capturedRequestBody: String?
 
@@ -78,21 +80,23 @@ public final class InspectorURLProtocol: URLProtocol {
 
         let bodyPreview: String?
         if let bodyData = request.httpBody {
-            bodyPreview = Self.loggedBodyPreview(from: bodyData)
+            bodyPreview = Self.loggedBodyPreview(from: bodyData, totalBytes: bodyData.count)
         } else if let stream = request.httpBodyStream, let fullStreamData = Self.readAllData(from: stream) {
             // Forward the complete, untruncated upload payload; only cap the logged preview string.
             mutableRequest.httpBody = fullStreamData
-            bodyPreview = Self.loggedBodyPreview(from: fullStreamData)
+            bodyPreview = Self.loggedBodyPreview(from: fullStreamData, totalBytes: fullStreamData.count)
         } else {
             bodyPreview = nil
         }
 
-        let session = URLSession(configuration: .default, delegate: self, delegateQueue: nil)
+        let delegate = ForwardingSessionDelegate(owner: self)
+        let session = URLSession(configuration: .default, delegate: delegate, delegateQueue: nil)
         let task = session.dataTask(with: mutableRequest as URLRequest)
 
         stateLock.lock()
         startTime = Date()
         capturedRequestBody = bodyPreview
+        forwardingDelegate = delegate
         forwardingSession = session
         dataTask = task
         stateLock.unlock()
@@ -106,10 +110,25 @@ public final class InspectorURLProtocol: URLProtocol {
         let session = forwardingSession
         dataTask = nil
         forwardingSession = nil
+        forwardingDelegate = nil
         stateLock.unlock()
 
         task?.cancel()
         session?.invalidateAndCancel()
+    }
+
+    /// Appends response bytes to the bounded in-memory preview buffer without restricting streamed client downloads.
+    static func appendResponsePreview(
+        chunk: Data,
+        into buffer: inout Data,
+        totalBytes: inout Int,
+        maxBytes: Int = maxLoggedBodyBytes
+    ) {
+        totalBytes += chunk.count
+        let remaining = maxBytes - buffer.count
+        if remaining > 0 {
+            buffer.append(chunk.prefix(remaining))
+        }
     }
 
     /// Reads the complete payload from an `InputStream` without truncation so uploads are never corrupted.
@@ -134,31 +153,38 @@ public final class InspectorURLProtocol: URLProtocol {
     }
 
     /// Produces a bounded UTF-8 preview string for display/logging without affecting forwarded data.
-    static func loggedBodyPreview(from data: Data, maxBytes: Int = maxLoggedBodyBytes) -> String? {
-        guard !data.isEmpty else { return nil }
-        if data.count <= maxBytes {
-            return String(data: data, encoding: .utf8)
+    static func loggedBodyPreview(
+        from data: Data,
+        totalBytes: Int? = nil,
+        maxBytes: Int = maxLoggedBodyBytes
+    ) -> String? {
+        let actualTotal = totalBytes ?? data.count
+        guard actualTotal > 0 else { return nil }
+        if actualTotal <= maxBytes {
+            return String(data: data, encoding: .utf8) ?? "<binary payload: \(actualTotal) bytes>"
         }
         let slice = data.prefix(maxBytes)
         if let prefixText = String(data: slice, encoding: .utf8) {
-            return "\(prefixText)\n... [truncated \(data.count - maxBytes) bytes]"
+            return "\(prefixText)\n... [truncated \(actualTotal - slice.count) bytes]"
         }
-        return "<binary payload: \(data.count) bytes>"
+        return "<binary payload: \(actualTotal) bytes>"
     }
-}
 
-extension InspectorURLProtocol: URLSessionDataDelegate {
-    public func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+    // MARK: - Delegate Forwarding Handlers
+
+    fileprivate func handleReceiveData(_ data: Data) {
         stateLock.lock()
-        responseData.append(data)
+        Self.appendResponsePreview(
+            chunk: data,
+            into: &responsePreviewData,
+            totalBytes: &totalResponseBytes
+        )
         stateLock.unlock()
         client?.urlProtocol(self, didLoad: data)
     }
 
-    public func urlSession(
-        _ session: URLSession,
-        dataTask: URLSessionDataTask,
-        didReceive response: URLResponse,
+    fileprivate func handleReceiveResponse(
+        _ response: URLResponse,
         completionHandler: @escaping (URLSession.ResponseDisposition) -> Void
     ) {
         stateLock.lock()
@@ -168,14 +194,16 @@ extension InspectorURLProtocol: URLSessionDataDelegate {
         completionHandler(.allow)
     }
 
-    public func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+    fileprivate func handleComplete(task: URLSessionTask, error: Error?) {
         stateLock.lock()
         let elapsed = startTime.map { Date().timeIntervalSince($0) }
         let httpResponse = capturedResponse as? HTTPURLResponse
         let capturedBody = capturedRequestBody
-        let responseSnapshot = responseData
+        let responseSnapshot = responsePreviewData
+        let responseByteCount = totalResponseBytes
         let activeSession = forwardingSession
         forwardingSession = nil
+        forwardingDelegate = nil
         dataTask = nil
         stateLock.unlock()
 
@@ -188,8 +216,10 @@ extension InspectorURLProtocol: URLSessionDataDelegate {
             dict["\(pair.key)"] = "\(pair.value)"
         } ?? [:]
 
-        let requestBody = capturedBody ?? task.originalRequest?.httpBody.flatMap { Self.loggedBodyPreview(from: $0) }
-        let responseBody = Self.loggedBodyPreview(from: responseSnapshot)
+        let requestBody = capturedBody ?? task.originalRequest?.httpBody.flatMap {
+            Self.loggedBodyPreview(from: $0, totalBytes: $0.count)
+        }
+        let responseBody = Self.loggedBodyPreview(from: responseSnapshot, totalBytes: responseByteCount)
 
         let log = NetworkLog(
             method: task.originalRequest?.httpMethod ?? request.httpMethod ?? "GET",
@@ -212,5 +242,35 @@ extension InspectorURLProtocol: URLSessionDataDelegate {
         } else {
             client?.urlProtocolDidFinishLoading(self)
         }
+    }
+}
+
+/// Separate `URLSessionDataDelegate` object so `URLProtocol` itself does not need to conform to `Sendable`.
+private final class ForwardingSessionDelegate: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+    private weak var owner: InspectorURLProtocol?
+
+    init(owner: InspectorURLProtocol) {
+        self.owner = owner
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        owner?.handleReceiveData(data)
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        dataTask: URLSessionDataTask,
+        didReceive response: URLResponse,
+        completionHandler: @escaping (URLSession.ResponseDisposition) -> Void
+    ) {
+        guard let owner else {
+            completionHandler(.cancel)
+            return
+        }
+        owner.handleReceiveResponse(response, completionHandler: completionHandler)
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        owner?.handleComplete(task: task, error: error)
     }
 }

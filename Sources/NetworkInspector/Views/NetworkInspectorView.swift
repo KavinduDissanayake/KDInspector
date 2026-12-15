@@ -155,11 +155,16 @@ private struct NetworkLogRow: View {
     }
 }
 
+private enum CopiedCurlMode {
+    case redacted
+    case raw
+}
+
 // MARK: - Log Detail
 private struct NetworkLogDetailView: View {
     let log: NetworkLog
     @Environment(\.dismiss) private var dismiss
-    @State private var copiedCurl = false
+    @State private var copiedMode: CopiedCurlMode? = nil
 
     var body: some View {
         NavigationStack {
@@ -167,20 +172,23 @@ private struct NetworkLogDetailView: View {
                 Section("Export") {
                     Button {
                         copyToClipboard(log.redactedCurlCommand)
-                        copiedCurl = true
+                        copiedMode = .redacted
                     } label: {
                         Label(
-                            copiedCurl ? "Copied Redacted cURL" : "Copy as cURL (Redacted)",
-                            systemImage: copiedCurl ? "checkmark.circle.fill" : "terminal"
+                            copiedMode == .redacted ? "Copied Redacted cURL" : "Copy as cURL (Redacted)",
+                            systemImage: copiedMode == .redacted ? "checkmark.circle.fill" : "terminal"
                         )
                     }
 
                     Button {
                         copyToClipboard(log.curlCommand)
-                        copiedCurl = true
+                        copiedMode = .raw
                     } label: {
-                        Label("Copy as cURL (Raw Headers)", systemImage: "doc.on.doc")
-                            .foregroundColor(.secondary)
+                        Label(
+                            copiedMode == .raw ? "Copied Raw cURL" : "Copy as cURL (Raw Headers)",
+                            systemImage: copiedMode == .raw ? "checkmark.circle.fill" : "doc.on.doc"
+                        )
+                        .foregroundColor(.secondary)
                     }
                 }
 
